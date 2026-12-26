@@ -69,3 +69,4 @@ was marked, counted from the person's registration date.
 - Linked the saved tolerance setting to both the web app and live detection
 - Updated the GitHub repository and added setup instructions
 - Added late marking, a low attendance alert and a blink check for live detection
+- Added a blue theme, a Home dashboard and result cards after marking

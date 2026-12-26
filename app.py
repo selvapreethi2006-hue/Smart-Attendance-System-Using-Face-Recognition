@@ -1,5 +1,6 @@
 """Streamlit web interface. Run with: streamlit run app.py"""
 import hashlib
+import html
 import re
 from datetime import datetime
 
@@ -13,7 +14,27 @@ import reports
 
 st.set_page_config(page_title="Smart Attendance", layout="wide")
 db.init_db()
-st.title("Smart Attendance System")
+
+ORG_NAME = "Face Recognition Attendance"  # put your college name here
+COLOURS = {"success": "#15803d", "late": "#b45309", "info": "#1d4ed8",
+           "error": "#b91c1c", "warning": "#b45309"}
+
+st.markdown("""<style>
+.banner {background: linear-gradient(90deg, #1e3a8a, #2563eb); color: white;
+         padding: 1.2rem 1.5rem; border-radius: 14px; margin-bottom: 1rem;}
+.banner h1 {color: white; font-size: 1.8rem; margin: 0; padding: 0;}
+.card {border-left: 8px solid; border-radius: 12px; background: #f1f5f9; color: #0f172a;
+       padding: 1rem 1.25rem; margin-bottom: .75rem;}
+.card b {font-size: 1.4rem; display: block;}
+[data-testid="stMetric"] {background: #f1f5f9; border-radius: 12px; padding: 1rem;}
+</style>""", unsafe_allow_html=True)
+st.markdown(f'<div class="banner"><h1>Smart Attendance System</h1>{html.escape(ORG_NAME)}</div>',
+            unsafe_allow_html=True)
+
+
+def card(kind, title, detail):
+    st.markdown(f'<div class="card" style="border-color:{COLOURS[kind]}">'
+                f'<b>{html.escape(title)}</b>{html.escape(detail)}</div>', unsafe_allow_html=True)
 
 
 # ---------- admin login (sidebar) ----------
@@ -52,6 +73,25 @@ def need_admin():
 
 
 # ---------- tabs ----------
+def home_tab():
+    persons, records = db.get_persons(), db.get_attendance()
+    today = records[records["Date"] == datetime.now().strftime("%Y-%m-%d")]
+    absent = [p["name"] for p in persons if p["name"] not in set(today["Name"])]
+    st.subheader(datetime.now().strftime("Today, %A %d %B %Y"))
+    cols = st.columns(5)
+    cols[0].metric("Registered", len(persons))
+    cols[1].metric("Present", len(today))
+    cols[2].metric("Late", int((today["Status"] == "Late").sum()))
+    cols[3].metric("Absent", len(absent))
+    cols[4].metric("Attendance", f"{100 * len(today) / len(persons):.0f}%" if persons else "-")
+
+    left, right = st.columns(2)
+    left.markdown("**Present today**")
+    left.dataframe(today[["Name", "Time", "Status"]], hide_index=True)
+    right.markdown("**Not yet marked**")
+    right.dataframe({"Name": absent}, hide_index=True)
+
+
 def register_tab():
     if need_admin():
         return
@@ -125,8 +165,8 @@ def mark_tab():
         if st.session_state.get("last_shot") != digest:  # process each photo once
             st.session_state["last_shot"] = digest
             st.session_state["results"] = recognise(shot)
-        for kind, text in st.session_state["results"]:
-            getattr(st, kind)(text)
+        for result in st.session_state["results"]:
+            card(*result)
 
     st.subheader("Today's attendance")
     records = db.get_attendance()
@@ -139,17 +179,24 @@ def recognise(shot):
     persons = db.get_persons()
     _, encodings = face_utils.detect(face_utils.load_image(shot))
     if not encodings:
-        return [("warning", "No face found. Try again with better light.")]
+        return [("warning", "No face found", "Try again with better light.")]
     results = []
     for encoding in encodings:
         person, _ = face_utils.match(encoding, persons, db.get_tolerance())
         if person is None:
-            results.append(("error", "Unknown face. Attendance not marked."))
-        elif db.mark_attendance(person["id"]):
+            results.append(("error", "Unknown face", "Attendance not marked."))
+            continue
+        new = db.mark_attendance(person["id"])
+        records = db.get_attendance()
+        row = records[(records["Name"] == person["name"])
+                      & (records["Date"] == datetime.now().strftime("%Y-%m-%d"))].iloc[0]
+        if new:
             notifier.notify(person)
-            results.append(("success", f"Attendance marked for {person['name']}."))
+            kind = "late" if row["Status"] == "Late" else "success"
+            results.append((kind, person["name"], f"Marked {row['Status']} at {row['Time']}"))
         else:
-            results.append(("info", f"{person['name']} is already marked today."))
+            results.append(("info", person["name"],
+                            f"Already marked at {row['Time']} ({row['Status']})"))
     return results
 
 
@@ -241,7 +288,7 @@ def manage_tab():
 
 
 admin_sidebar()
-tabs = st.tabs(["Register", "Mark Attendance", "Attendance Log", "Analytics", "Manage"])
-for tab, render in zip(tabs, [register_tab, mark_tab, log_tab, analytics_tab, manage_tab]):
+tabs = st.tabs(["Home", "Register", "Mark Attendance", "Attendance Log", "Analytics", "Manage"])
+for tab, render in zip(tabs, [home_tab, register_tab, mark_tab, log_tab, analytics_tab, manage_tab]):
     with tab:
         render()
