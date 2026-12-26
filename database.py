@@ -1,0 +1,126 @@
+"""SQLite storage for persons, attendance and settings."""
+import hashlib
+import hmac
+import os
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime
+
+import numpy as np
+import pandas as pd
+
+DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "attendance.db")
+DEFAULT_TOLERANCE = 0.5
+
+
+@contextmanager
+def connect():
+    conn = sqlite3.connect(DB_PATH, timeout=10)
+    conn.execute("PRAGMA foreign_keys = ON")
+    try:
+        with conn:  # commits on success, rolls back on error
+            yield conn
+    finally:
+        conn.close()
+
+
+def init_db():
+    with connect() as c:
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS persons (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            email TEXT,
+            encodings BLOB NOT NULL,
+            registered_on TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS attendance (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            person_id INTEGER NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
+            date TEXT NOT NULL,
+            time TEXT NOT NULL,
+            UNIQUE (person_id, date)
+        );
+        CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        """)
+
+
+# ---------- persons ----------
+def add_person(name, email, encodings):
+    blob = np.asarray(encodings, dtype=np.float64).tobytes()
+    with connect() as c:
+        c.execute(
+            "INSERT INTO persons (name, email, encodings, registered_on) VALUES (?, ?, ?, ?)",
+            (name, email or None, blob, datetime.now().strftime("%Y-%m-%d")),
+        )
+
+
+def get_persons():
+    with connect() as c:
+        rows = c.execute(
+            "SELECT id, name, email, encodings, registered_on FROM persons ORDER BY name"
+        ).fetchall()
+    return [
+        {"id": i, "name": n, "email": e, "registered_on": r,
+         "encodings": np.frombuffer(b, dtype=np.float64).reshape(-1, 128)}
+        for i, n, e, b, r in rows
+    ]
+
+
+def delete_person(person_id):
+    with connect() as c:
+        c.execute("DELETE FROM persons WHERE id = ?", (person_id,))
+
+
+# ---------- attendance ----------
+def mark_attendance(person_id, when=None):
+    """Return True if newly marked, False if already marked that day."""
+    when = when or datetime.now()
+    with connect() as c:
+        cur = c.execute(
+            "INSERT OR IGNORE INTO attendance (person_id, date, time) VALUES (?, ?, ?)",
+            (person_id, when.strftime("%Y-%m-%d"), when.strftime("%H:%M:%S")),
+        )
+        return cur.rowcount == 1
+
+
+def get_attendance():
+    with connect() as c:
+        return pd.read_sql_query(
+            """SELECT p.name AS Name, a.date AS Date, a.time AS Time
+               FROM attendance a JOIN persons p ON p.id = a.person_id
+               ORDER BY a.date DESC, a.time DESC""", c)
+
+
+# ---------- settings and admin ----------
+def get_setting(key, default=None):
+    with connect() as c:
+        row = c.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    return row[0] if row else default
+
+
+def set_setting(key, value):
+    with connect() as c:
+        c.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, str(value)))
+
+
+def get_tolerance():
+    return float(get_setting("tolerance", DEFAULT_TOLERANCE))
+
+
+def _hash(password, salt):
+    return hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 200_000).hex()
+
+
+def has_admin():
+    return get_setting("admin") is not None
+
+
+def set_admin_password(password):
+    salt = os.urandom(16)
+    set_setting("admin", f"{salt.hex()}:{_hash(password, salt)}")
+
+
+def check_admin_password(password):
+    salt, digest = get_setting("admin").split(":")
+    return hmac.compare_digest(digest, _hash(password, bytes.fromhex(salt)))

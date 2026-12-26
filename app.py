@@ -1,138 +1,232 @@
-﻿import streamlit as st
-import pandas as pd
+"""Streamlit web interface. Run with: streamlit run app.py"""
+import hashlib
+import re
+from datetime import datetime
+
 import plotly.express as px
-from datetime import datetime, date
-import config
-from face_utils import (init_db, register_person, recognize,
-                        mark_attendance, get_today_attendance,
-                        get_all_attendance, get_attendance_between,
-                        delete_person, get_known, attendance_percentage,
-                        send_email_report)
+import streamlit as st
 
-st.set_page_config(page_title="Smart Attendance System",
-                   page_icon="📸", layout="wide")
-init_db()
+import database as db
+import face_utils
+import notifier
+import reports
 
-st.title("📸 Smart Attendance System Using Face Recognition")
+st.set_page_config(page_title="Smart Attendance", layout="wide")
+db.init_db()
+st.title("Smart Attendance System")
 
-# ---- Admin login ----
-if "admin" not in st.session_state:
-    st.session_state.admin = False
 
-with st.sidebar:
-    st.header("🔐 Admin Login")
-    if not st.session_state.admin:
-        pw = st.text_input("Password", type="password")
-        if st.button("Login"):
-            if pw == config.ADMIN_PASSWORD:
-                st.session_state.admin = True
-                st.success("Logged in")
-            else:
-                st.error("Wrong password")
-    else:
-        st.success("Admin logged in")
-        if st.button("Logout"):
-            st.session_state.admin = False
-
-tab1, tab2, tab3, tab4, tab5 = st.tabs(
-    ["📝 Register", "✅ Mark Attendance", "📊 Attendance Log",
-     "📈 Analytics", "⚙️ Manage"]
-)
-
-with tab1:
-    st.subheader("Register a new person")
-    name = st.text_input("Full name", key="reg_name")
-    photo = st.camera_input("Take a photo", key="reg_cam")
-    if st.button("Register", key="reg_btn"):
-        if not name.strip():
-            st.warning("Enter a name first.")
-        elif photo is None:
-            st.warning("Capture a photo first.")
-        else:
-            ok, msg = register_person(name.strip(), photo.getvalue())
-            st.success(msg) if ok else st.error(msg)
-
-with tab2:
-    st.subheader("Mark attendance")
-    tol = st.slider("Recognition tolerance", 0.3, 0.9, config.TOLERANCE, 0.05)
-    photo = st.camera_input("Look at the camera and capture", key="att_cam")
-    if st.button("Recognize & Mark", key="att_btn"):
-        if photo is None:
-            st.warning("Capture a photo first.")
-        else:
-            name, err = recognize(photo.getvalue(), tolerance=tol)
-            if err:
-                st.error(err)
-            elif name == "Unknown":
-                st.error("❌ Unknown face — not registered.")
-            else:
-                if mark_attendance(name):
-                    now = datetime.now().strftime("%H:%M:%S")
-                    st.success(f"✅ {name} marked present at {now}")
+# ---------- admin login (sidebar) ----------
+def admin_sidebar():
+    with st.sidebar:
+        st.header("Admin")
+        if st.session_state.get("admin"):
+            st.success("Logged in")
+            if st.button("Log out"):
+                st.session_state["admin"] = False
+                st.rerun()
+            return
+        first_run = not db.has_admin()
+        with st.form("login"):
+            label = "Create admin password" if first_run else "Password"
+            password = st.text_input(label, type="password")
+            if st.form_submit_button("Save" if first_run else "Log in"):
+                if first_run and len(password) < 8:
+                    st.error("Use at least 8 characters.")
+                elif first_run:
+                    db.set_admin_password(password)
+                    st.session_state["admin"] = True
+                    st.rerun()
+                elif db.check_admin_password(password):
+                    st.session_state["admin"] = True
+                    st.rerun()
                 else:
-                    st.info(f"ℹ️ {name} is already marked present today.")
-    st.markdown("### Today's attendance")
-    st.dataframe(get_today_attendance(), use_container_width=True)
+                    st.error("Wrong password.")
 
-with tab3:
-    st.subheader("Full attendance log")
-    df = get_all_attendance()
-    search = st.text_input("Search by name")
-    if search:
-        df = df[df["name"].str.contains(search, case=False, na=False)]
-    st.dataframe(df, use_container_width=True)
-    st.download_button("⬇️ Download CSV",
-                       df.to_csv(index=False).encode("utf-8"),
-                       "attendance.csv", "text/csv")
 
-with tab4:
-    st.subheader("📈 Analytics")
-    col1, col2 = st.columns(2)
-    with col1:
-        start = st.date_input("Start date", value=date.today())
-    with col2:
-        end = st.date_input("End date", value=date.today())
+def need_admin():
+    if not st.session_state.get("admin"):
+        st.info("Log in as admin (sidebar) to use this tab.")
+        return True
+    return False
 
-    if st.button("Generate reports"):
-        pct_df = attendance_percentage(start, end)
-        st.markdown("### Attendance Percentage")
-        st.dataframe(pct_df, use_container_width=True)
 
-        st.markdown("### Attendance by Day")
-        att_df = get_attendance_between(start, end)
-        if not att_df.empty:
-            counts = att_df.groupby("date").size().reset_index(name="count")
-            fig = px.bar(counts, x="date", y="count", title="Daily Attendance")
-            st.plotly_chart(fig, use_container_width=True)
+# ---------- tabs ----------
+def register_tab():
+    if need_admin():
+        return
+    st.session_state.setdefault("photos", [])
+    st.session_state.setdefault("round", 0)
+    n = st.session_state["round"]  # changing the keys clears the form
+    if "flash" in st.session_state:
+        st.success(st.session_state.pop("flash"))
 
-            pie = att_df.groupby("name").size().reset_index(name="count")
-            fig2 = px.pie(pie, names="name", values="count",
-                          title="Attendance Share")
-            st.plotly_chart(fig2, use_container_width=True)
+    name = st.text_input("Full name", key=f"name{n}").strip()
+    email = st.text_input("Email (optional)", key=f"email{n}").strip()
+    source = st.radio("Photo source", ["Webcam", "Upload"], horizontal=True)
 
-            st.download_button("⬇️ Monthly Report CSV",
-                               pct_df.to_csv(index=False).encode("utf-8"),
-                               f"report_{start}_{end}.csv", "text/csv")
-
-            if config.EMAIL_ENABLED:
-                if st.button("📧 Email this report"):
-                    ok, msg = send_email_report(pct_df, config.EMAIL_RECEIVER)
-                    st.success(msg) if ok else st.error(msg)
+    if source == "Webcam":
+        shot = st.camera_input("Take 2–3 photos, one at a time", key=f"reg_cam{n}")
+        if st.button("Add this photo", disabled=shot is None or len(st.session_state["photos"]) >= 3):
+            data = shot.getvalue()
+            if data in st.session_state["photos"]:
+                st.warning("Already added. Take a new photo.")
             else:
-                st.caption("Email disabled — set EMAIL_ENABLED=True in config.py")
-
-with tab5:
-    st.subheader("Manage persons")
-    if not st.session_state.admin:
-        st.warning("Admin login required (sidebar).")
+                st.session_state["photos"].append(data)
+        photos = list(st.session_state["photos"])
+        if photos:
+            st.image(photos, width=150)
+            if st.button("Clear photos"):
+                st.session_state["photos"] = []
+                st.rerun()
     else:
-        names, _ = get_known()
-        unique = sorted(set(names))
-        if unique:
-            st.write("Registered persons:", ", ".join(unique))
-            to_delete = st.selectbox("Delete a person", unique)
-            if st.button("Delete"):
-                delete_person(to_delete)
-                st.success(f"Deleted {to_delete}. Refresh to update.")
+        files = st.file_uploader("Upload 2–3 photos", type=["jpg", "jpeg", "png"],
+                                 accept_multiple_files=True, key=f"reg_up{n}")
+        photos = [f.getvalue() for f in files or []]
+
+    st.caption(f"{len(photos)} photo(s) selected")
+    if st.button("Register", type="primary"):
+        register(name, email, photos)
+
+
+def register(name, email, photos):
+    import io
+    if not re.fullmatch(r"[^\W\d_][\w .'-]{1,59}", name):
+        return st.error("Enter a name of 2–60 characters that starts with a letter.")
+    if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        return st.error("That email address is not valid.")
+    if not 2 <= len(photos) <= 3:
+        return st.error("Provide 2 or 3 photos.")
+    persons = db.get_persons()
+    if any(p["name"].lower() == name.lower() for p in persons):
+        return st.error("That name is already registered. Add a roll number to tell them apart.")
+
+    encodings = []
+    for i, data in enumerate(photos, 1):
+        _, found = face_utils.detect(face_utils.load_image(io.BytesIO(data)))
+        if len(found) != 1:
+            return st.error(f"Photo {i} has {len(found)} faces. Each photo needs exactly one.")
+        other, _ = face_utils.match(found[0], persons, db.get_tolerance())
+        if other:
+            return st.error(f"This face is already registered as {other['name']}.")
+        encodings.append(found[0])
+
+    db.add_person(name, email, encodings)
+    st.session_state["photos"] = []
+    st.session_state["round"] += 1
+    st.session_state["flash"] = f"Registered {name}."
+    st.rerun()
+
+
+def mark_tab():
+    shot = st.camera_input("Look at the camera", key="mark_cam")
+    if shot:
+        digest = hashlib.sha256(shot.getvalue()).hexdigest()
+        if st.session_state.get("last_shot") != digest:  # process each photo once
+            st.session_state["last_shot"] = digest
+            st.session_state["results"] = recognise(shot)
+        for kind, text in st.session_state["results"]:
+            getattr(st, kind)(text)
+
+    st.subheader("Today's attendance")
+    records = db.get_attendance()
+    today = records[records["Date"] == datetime.now().strftime("%Y-%m-%d")]
+    st.metric("Present today", len(today))
+    st.dataframe(today, hide_index=True)
+
+
+def recognise(shot):
+    persons = db.get_persons()
+    _, encodings = face_utils.detect(face_utils.load_image(shot))
+    if not encodings:
+        return [("warning", "No face found. Try again with better light.")]
+    results = []
+    for encoding in encodings:
+        person, _ = face_utils.match(encoding, persons, db.get_tolerance())
+        if person is None:
+            results.append(("error", "Unknown face. Attendance not marked."))
+        elif db.mark_attendance(person["id"]):
+            notifier.notify(person)
+            results.append(("success", f"Attendance marked for {person['name']}."))
         else:
-            st.info("No one registered yet.")
+            results.append(("info", f"{person['name']} is already marked today."))
+    return results
+
+
+def log_tab():
+    records = db.get_attendance()
+    if records.empty:
+        return st.info("No attendance recorded yet.")
+    left, right = st.columns(2)
+    names = left.multiselect("Name", sorted(records["Name"].unique()))
+    day = right.date_input("Date", value=None)
+    if names:
+        records = records[records["Name"].isin(names)]
+    if day:
+        records = records[records["Date"] == day.isoformat()]
+    st.dataframe(records, hide_index=True)
+    if st.session_state.get("admin"):
+        st.download_button("Download CSV", records.to_csv(index=False).encode("utf-8-sig"),
+                           "attendance.csv", "text/csv")
+        st.download_button("Download Excel", reports.to_excel({"Attendance": records}),
+                           "attendance.xlsx")
+    else:
+        st.caption("Log in as admin to export.")
+
+
+def analytics_tab():
+    persons, records = db.get_persons(), db.get_attendance()
+    if not persons or records.empty:
+        return st.info("Register people and mark attendance to see analytics.")
+    months = sorted({d[:7] for d in records["Date"]}, reverse=True)
+    choice = st.selectbox("Period", ["All time"] + months)
+    month = None if choice == "All time" else choice
+    table = reports.summary(persons, records, month)
+
+    st.subheader("Attendance percentage")
+    st.dataframe(table, hide_index=True)
+    left, right = st.columns(2)
+    left.plotly_chart(px.bar(table, x="Name", y="Attendance %", range_y=[0, 100]))
+    totals = [table["Present"].sum(), table["Absent"].sum()]
+    right.plotly_chart(px.pie(names=["Present", "Absent"], values=totals, title="Present vs absent"))
+
+    if month:
+        st.subheader(f"Monthly report: {month}")
+        detail = records[records["Date"].str.startswith(month)]
+        if st.session_state.get("admin"):
+            st.download_button("Download monthly report",
+                               reports.to_excel({"Summary": table, "Records": detail}),
+                               f"report_{month}.xlsx")
+        else:
+            st.caption("Log in as admin to download the report.")
+    else:
+        st.caption("Pick a month to generate its report.")
+
+
+def manage_tab():
+    if need_admin():
+        return
+    st.subheader("Recognition tolerance")
+    value = st.slider("Lower is stricter", 0.30, 0.70, db.get_tolerance(), 0.01)
+    if st.button("Save tolerance"):
+        db.set_setting("tolerance", value)
+        st.success("Saved.")
+
+    st.subheader("Delete a person")
+    persons = {p["name"]: p["id"] for p in db.get_persons()}
+    if not persons:
+        return st.info("Nobody is registered.")
+    name = st.selectbox("Person", list(persons))
+    sure = st.checkbox(f"Permanently delete {name} and their attendance records",
+                       key=f"sure_{persons[name]}")
+    if st.button("Delete", disabled=not sure):
+        db.delete_person(persons[name])
+        st.rerun()
+    st.caption("Email notifications: " + ("on" if notifier.is_configured() else "off (SMTP not set)"))
+
+
+admin_sidebar()
+tabs = st.tabs(["Register", "Mark Attendance", "Attendance Log", "Analytics", "Manage"])
+for tab, render in zip(tabs, [register_tab, mark_tab, log_tab, analytics_tab, manage_tab]):
+    with tab:
+        render()
