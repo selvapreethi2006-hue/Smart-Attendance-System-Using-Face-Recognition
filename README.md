@@ -70,3 +70,4 @@ was marked, counted from the person's registration date.
 - Updated the GitHub repository and added setup instructions
 - Added late marking, a low attendance alert and a blink check for live detection
 - Added a blue theme, a Home dashboard and result cards after marking
+- Added manual attendance correction, a trend chart, a top attendance list and new styling

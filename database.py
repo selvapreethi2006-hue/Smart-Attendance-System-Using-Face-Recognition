@@ -98,6 +98,16 @@ def get_attendance():
                ORDER BY a.date DESC, a.time DESC""", c)
 
 
+def add_manual(person_id, when):
+    """Admin correction. Return False if that day already has an entry."""
+    with connect() as c:
+        cur = c.execute(
+            "INSERT OR IGNORE INTO attendance (person_id, date, time, status) VALUES (?, ?, ?, 'Manual')",
+            (person_id, when.strftime("%Y-%m-%d"), when.strftime("%H:%M:%S")),
+        )
+        return cur.rowcount == 1
+
+
 # ---------- settings and admin ----------
 def get_setting(key, default=None):
     with connect() as c:

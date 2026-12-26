@@ -26,7 +26,14 @@ st.markdown("""<style>
 .card {border-left: 8px solid; border-radius: 12px; background: #f1f5f9; color: #0f172a;
        padding: 1rem 1.25rem; margin-bottom: .75rem;}
 .card b {font-size: 1.4rem; display: block;}
-[data-testid="stMetric"] {background: #f1f5f9; border-radius: 12px; padding: 1rem;}
+[data-testid="stMetric"] {background: white; border-radius: 14px; padding: 1rem;
+    border-top: 5px solid #2563eb; box-shadow: 0 4px 14px rgba(15,23,42,.10); transition: transform .2s;}
+[data-testid="stMetric"]:hover {transform: translateY(-4px);}
+.stApp {background: linear-gradient(180deg, #eff6ff 0%, #ffffff 45%);}
+.stButton button, .stDownloadButton button {border-radius: 999px; font-weight: 600;}
+button[data-baseweb="tab"] p {font-size: 1.05rem; font-weight: 600;}
+.card {animation: slide .4s ease-out;}
+@keyframes slide {from {opacity: 0; transform: translateY(10px);} to {opacity: 1; transform: none;}}
 </style>""", unsafe_allow_html=True)
 st.markdown(f'<div class="banner"><h1>Smart Attendance System</h1>{html.escape(ORG_NAME)}</div>',
             unsafe_allow_html=True)
@@ -90,6 +97,22 @@ def home_tab():
     left.dataframe(today[["Name", "Time", "Status"]], hide_index=True)
     right.markdown("**Not yet marked**")
     right.dataframe({"Name": absent}, hide_index=True)
+
+    if records.empty:
+        return
+    left, right = st.columns(2)
+    left.markdown("**Last 7 attendance days**")
+    days = sorted(records["Date"].unique())[-7:]
+    trend = records[records["Date"].isin(days)].groupby("Date").size().reset_index(name="Present")
+    chart = px.line(trend, x="Date", y="Present", markers=True)
+    chart.update_xaxes(type="category")
+    chart.update_yaxes(rangemode="tozero")
+    left.plotly_chart(chart)
+
+    right.markdown("**Top attendance**")
+    top = reports.summary(persons, records).sort_values("Attendance %", ascending=False).head(5)
+    for medal, (_, row) in zip(["🥇", "🥈", "🥉", "🏅", "🏅"], top.iterrows()):
+        right.progress(int(row["Attendance %"]), text=f"{medal} {row['Name']}: {row['Attendance %']}%")
 
 
 def register_tab():
@@ -258,6 +281,25 @@ def analytics_tab():
         st.caption("Pick a month to generate its report.")
 
 
+def manual_entry():
+    st.subheader("Add a missed attendance")
+    persons = {p["name"]: p["id"] for p in db.get_persons()}
+    if not persons:
+        return st.caption("Register someone first.")
+    with st.form("manual", clear_on_submit=True):
+        name = st.selectbox("Name", list(persons))
+        day = st.date_input("Date", max_value=datetime.now().date())
+        at = st.time_input("Time", datetime.strptime(db.get_start_time(), "%H:%M").time())
+        if st.form_submit_button("Add entry"):
+            when = datetime.combine(day, at)
+            if when > datetime.now():
+                st.error("That time is in the future.")
+            elif db.add_manual(persons[name], when):
+                st.success(f"Added {name}. It is shown as Manual in the log.")
+            else:
+                st.info(f"{name} already has an entry on that date.")
+
+
 def manage_tab():
     if need_admin():
         return
@@ -274,6 +316,8 @@ def manage_tab():
         db.set_setting("start_time", start.strftime("%H:%M"))
         st.success("Saved.")
 
+    manual_entry()
+
     st.subheader("Delete a person")
     persons = {p["name"]: p["id"] for p in db.get_persons()}
     if not persons:
@@ -288,7 +332,7 @@ def manage_tab():
 
 
 admin_sidebar()
-tabs = st.tabs(["Home", "Register", "Mark Attendance", "Attendance Log", "Analytics", "Manage"])
+tabs = st.tabs(["🏠 Home", "📝 Register", "📸 Mark Attendance", "📋 Attendance Log", "📊 Analytics", "⚙️ Manage"])
 for tab, render in zip(tabs, [home_tab, register_tab, mark_tab, log_tab, analytics_tab, manage_tab]):
     with tab:
         render()
