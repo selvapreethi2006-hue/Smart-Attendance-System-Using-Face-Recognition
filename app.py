@@ -278,6 +278,8 @@ def calendar_editor():
 
 
 def log_tab():
+    if need_admin():
+        return
     records = db.get_attendance()
     if records.empty:
         return st.info("No attendance recorded yet.")
@@ -299,6 +301,8 @@ def log_tab():
 
 
 def analytics_tab():
+    if need_admin():
+        return
     persons, records = db.get_persons(), db.get_attendance()
     if not persons or records.empty:
         return st.info("Register people and mark attendance to see analytics.")
