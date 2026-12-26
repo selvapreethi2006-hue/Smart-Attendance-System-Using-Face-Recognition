@@ -45,3 +45,20 @@ was marked, counted from the person's registration date.
 - Accuracy drops with poor light, masks or side angles.
 - Face encodings are biometric data. Get consent, and protect attendance.db.
 - Marking by camera does not need a login; admin login covers registration, deletion, settings and exports.
+
+## Daily Work Log
+
+### 22.12.2026: First version
+- Built the Streamlit app with five tabs: Register, Mark, Log, Analytics, Manage
+- Integrated face_recognition (dlib) with a SQLite database
+- Added the OpenCV live detection script and admin login
+- Added CSV export, attendance charts and an email report option
+
+### 26.12.2026: Improvements and integration
+- Changed registration to require 2-3 photos per person
+- Restructured the code into separate database, recognition, report and email modules
+- Replaced the fixed admin password with a hashed password set on first use
+- Added checks against registering the same face twice
+- Added Excel export and monthly report download
+- Linked the saved tolerance setting to both the web app and live detection
+- Updated the GitHub repository and added setup instructions
