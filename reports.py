@@ -15,10 +15,11 @@ def summary(persons, records, month=None):
         present = set(records.loc[records["Name"] == p["name"], "Date"])
         eligible = {d for d in working if d >= p["registered_on"]} | present
         pct = round(100 * len(present) / len(eligible), 1) if eligible else 0.0
-        rows.append({"Name": p["name"], "Present": len(present),
+        late = ((records["Name"] == p["name"]) & (records["Status"] == "Late")).sum()
+        rows.append({"Name": p["name"], "Present": len(present), "Late": int(late),
                      "Absent": len(eligible) - len(present),
                      "Working Days": len(eligible), "Attendance %": pct})
-    return pd.DataFrame(rows, columns=["Name", "Present", "Absent", "Working Days", "Attendance %"])
+    return pd.DataFrame(rows, columns=["Name", "Present", "Late", "Absent", "Working Days", "Attendance %"])
 
 
 def to_excel(sheets):

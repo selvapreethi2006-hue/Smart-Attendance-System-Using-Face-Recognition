@@ -185,6 +185,14 @@ def analytics_tab():
 
     st.subheader("Attendance percentage")
     st.dataframe(table, hide_index=True)
+    st.caption("Present includes late arrivals.")
+    limit = st.number_input("Low attendance limit (%)", 0, 100, 75)
+    low = table[(table["Working Days"] > 0) & (table["Attendance %"] < limit)]
+    if low.empty:
+        st.success(f"Nobody is below {limit}%.")
+    else:
+        st.warning(f"{len(low)} below {limit}%: " + ", ".join(
+            f"{r['Name']} ({r['Attendance %']}%)" for _, r in low.iterrows()))
     left, right = st.columns(2)
     left.plotly_chart(px.bar(table, x="Name", y="Attendance %", range_y=[0, 100]))
     totals = [table["Present"].sum(), table["Absent"].sum()]
@@ -210,6 +218,13 @@ def manage_tab():
     value = st.slider("Lower is stricter", 0.30, 0.70, db.get_tolerance(), 0.01)
     if st.button("Save tolerance"):
         db.set_setting("tolerance", value)
+        st.success("Saved.")
+
+    st.subheader("Late marking")
+    current = datetime.strptime(db.get_start_time(), "%H:%M").time()
+    start = st.time_input("Arrivals after this time are marked Late", current)
+    if st.button("Save start time"):
+        db.set_setting("start_time", start.strftime("%H:%M"))
         st.success("Saved.")
 
     st.subheader("Delete a person")

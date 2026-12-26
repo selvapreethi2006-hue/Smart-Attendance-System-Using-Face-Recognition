@@ -11,6 +11,7 @@ import pandas as pd
 
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "attendance.db")
 DEFAULT_TOLERANCE = 0.5
+DEFAULT_START_TIME = "09:30"
 
 
 @contextmanager
@@ -43,6 +44,10 @@ def init_db():
         );
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
         """)
+        # upgrade databases created before late marking was added
+        columns = [row[1] for row in c.execute("PRAGMA table_info(attendance)")]
+        if "status" not in columns:
+            c.execute("ALTER TABLE attendance ADD COLUMN status TEXT NOT NULL DEFAULT 'Present'")
 
 
 # ---------- persons ----------
@@ -76,10 +81,11 @@ def delete_person(person_id):
 def mark_attendance(person_id, when=None):
     """Return True if newly marked, False if already marked that day."""
     when = when or datetime.now()
+    status = "Late" if when.strftime("%H:%M") > get_start_time() else "Present"
     with connect() as c:
         cur = c.execute(
-            "INSERT OR IGNORE INTO attendance (person_id, date, time) VALUES (?, ?, ?)",
-            (person_id, when.strftime("%Y-%m-%d"), when.strftime("%H:%M:%S")),
+            "INSERT OR IGNORE INTO attendance (person_id, date, time, status) VALUES (?, ?, ?, ?)",
+            (person_id, when.strftime("%Y-%m-%d"), when.strftime("%H:%M:%S"), status),
         )
         return cur.rowcount == 1
 
@@ -87,7 +93,7 @@ def mark_attendance(person_id, when=None):
 def get_attendance():
     with connect() as c:
         return pd.read_sql_query(
-            """SELECT p.name AS Name, a.date AS Date, a.time AS Time
+            """SELECT p.name AS Name, a.date AS Date, a.time AS Time, a.status AS Status
                FROM attendance a JOIN persons p ON p.id = a.person_id
                ORDER BY a.date DESC, a.time DESC""", c)
 
@@ -106,6 +112,11 @@ def set_setting(key, value):
 
 def get_tolerance():
     return float(get_setting("tolerance", DEFAULT_TOLERANCE))
+
+
+def get_start_time():
+    """Arrivals after this time (HH:MM) are marked Late."""
+    return get_setting("start_time", DEFAULT_START_TIME)
 
 
 def _hash(password, salt):

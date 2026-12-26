@@ -36,12 +36,18 @@ SMTP_USER, SMTP_PASSWORD. For Gmail use an app password.
 | reports.py | Percentages and Excel export |
 | notifier.py | Email |
 
+## Other features
+- Late marking: arrivals after the start time (Manage tab, default 09:30) are marked Late.
+- Low attendance alert: the Analytics tab lists people below a chosen percentage (default 75).
+- Blink check: `python live_detect.py --mark` records a person only after they blink.
+
 ## How percentage is calculated
 Days present / working days x 100. A working day is any day on which at least one person
 was marked, counted from the person's registration date.
 
 ## Limitations
-- No liveness check: a photo of a registered person can be accepted.
+- The blink check runs only in live_detect.py --mark. The web app still accepts a photo of a
+  registered person, and a video replay can pass the blink check.
 - Accuracy drops with poor light, masks or side angles.
 - Face encodings are biometric data. Get consent, and protect attendance.db.
 - Marking by camera does not need a login; admin login covers registration, deletion, settings and exports.
@@ -62,3 +68,4 @@ was marked, counted from the person's registration date.
 - Added Excel export and monthly report download
 - Linked the saved tolerance setting to both the web app and live detection
 - Updated the GitHub repository and added setup instructions
+- Added late marking, a low attendance alert and a blink check for live detection

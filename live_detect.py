@@ -1,7 +1,8 @@
 """Real-time webcam demo. Green box = registered, red box = unknown.
 
 python live_detect.py          display only
-python live_detect.py --mark   also mark attendance
+python live_detect.py --mark   also mark attendance (each person must blink)
+python live_detect.py --mark --no-blink   mark without the blink check
 Press q to quit.
 """
 import argparse
@@ -10,17 +11,26 @@ import cv2
 
 import database as db
 import face_utils
+import liveness
 import notifier
 
 SCALE = 0.5  # detect on a smaller frame for speed
 CONFIRM = 3  # processed frames in a row needed before marking
 
 
+def mark(person):
+    if db.mark_attendance(person["id"]):
+        notifier.notify(person)
+        print("Marked:", person["name"])
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--mark", action="store_true", help="mark attendance")
     parser.add_argument("--camera", type=int, default=0)
+    parser.add_argument("--no-blink", action="store_true", help="skip the blink check")
     args = parser.parse_args()
+    check_blink = args.mark and not args.no_blink
 
     db.init_db()
     persons, tolerance = db.get_persons(), db.get_tolerance()
@@ -29,6 +39,7 @@ def main():
         raise SystemExit("Could not open the webcam.")
 
     boxes, streak, frame_no = [], {}, 0
+    blinks, marked = {}, set()
     while True:
         ok, frame = camera.read()
         if not ok:
@@ -42,15 +53,26 @@ def main():
                 boxes.append(([int(v / SCALE) for v in location], person))
                 if person:
                     seen[person["id"]] = streak.get(person["id"], 0) + 1
-                    if args.mark and seen[person["id"]] == CONFIRM and db.mark_attendance(person["id"]):
-                        notifier.notify(person)
-                        print("Marked:", person["name"])
+                    if args.mark and not check_blink and seen[person["id"]] == CONFIRM:
+                        mark(person)
             streak = seen
+            blinks = {i: b for i, b in blinks.items() if i in seen}  # forget people who left
         frame_no += 1
+
+        if check_blink:  # every frame, because a blink is very short
+            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            for location, person in boxes:
+                if person and person["id"] not in marked:
+                    blink = blinks.setdefault(person["id"], liveness.Blink())
+                    if blink.update(liveness.eye_openness(rgb, tuple(location))):
+                        mark(person)
+                        marked.add(person["id"])
 
         for (top, right, bottom, left), person in boxes:
             colour = (0, 255, 0) if person else (0, 0, 255)  # BGR
             label = person["name"] if person else "Unknown"
+            if person and check_blink and person["id"] not in marked:
+                label += " - blink"
             cv2.rectangle(frame, (left, top), (right, bottom), colour, 2)
             cv2.putText(frame, label, (left, max(top - 10, 20)),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.8, colour, 2)
