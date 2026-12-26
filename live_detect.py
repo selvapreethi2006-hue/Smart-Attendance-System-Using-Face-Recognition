@@ -1,13 +1,14 @@
 """Real-time webcam demo. Green box = registered, red box = unknown.
 
 python live_detect.py          display only
-python live_detect.py --mark   also mark attendance (each person must blink)
-python live_detect.py --mark --no-blink   mark without the blink check
+python live_detect.py --mark   also mark attendance (each person must blink and turn their head)
+python live_detect.py --mark --no-blink   mark without the liveness check
 Press q to quit.
 """
 import argparse
 import subprocess
 import sys
+import time
 
 import cv2
 
@@ -40,7 +41,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--mark", action="store_true", help="mark attendance")
     parser.add_argument("--camera", type=int, default=0)
-    parser.add_argument("--no-blink", action="store_true", help="skip the blink check")
+    parser.add_argument("--no-blink", action="store_true", help="skip the liveness check")
     args = parser.parse_args()
     check_blink = args.mark and not args.no_blink
 
@@ -51,7 +52,7 @@ def main():
         raise SystemExit("Could not open the webcam.")
 
     boxes, streak, frame_no = [], {}, 0
-    blinks, marked = {}, set()
+    checks, last_seen, marked = {}, {}, set()
     while True:
         ok, frame = camera.read()
         if not ok:
@@ -61,30 +62,35 @@ def main():
             locations, encodings = face_utils.detect(small)
             boxes, seen = [], {}
             for location, encoding in zip(locations, encodings):
-                person, _ = face_utils.match(encoding, persons, tolerance)
-                boxes.append(([int(v / SCALE) for v in location], person))
+                person, distance = face_utils.match(encoding, persons, tolerance)
+                score = face_utils.match_score(distance, tolerance) if person else 0
+                boxes.append(([int(v / SCALE) for v in location], person, score))
                 if person:
                     seen[person["id"]] = streak.get(person["id"], 0) + 1
                     if args.mark and not check_blink and seen[person["id"]] == CONFIRM:
                         mark(person)
             streak = seen
-            blinks = {i: b for i, b in blinks.items() if i in seen}  # forget people who left
+            for i in seen:
+                last_seen[i] = time.monotonic()
+            # forget a challenge once the person has been out of view for 1.5 seconds
+            checks = {i: c for i, c in checks.items() if time.monotonic() - last_seen[i] < 1.5}
         frame_no += 1
 
         if check_blink:  # every frame, because a blink is very short
-            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            for location, person in boxes:
+            rgb = face_utils.brighten(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+            for location, person, _ in boxes:
                 if person and person["id"] not in marked:
-                    blink = blinks.setdefault(person["id"], liveness.Blink())
-                    if blink.update(liveness.eye_openness(rgb, tuple(location))):
+                    now = time.monotonic()
+                    check = checks.setdefault(person["id"], liveness.Challenge(now))
+                    if check.update(liveness.measure(rgb, tuple(location)), now):
                         mark(person)
                         marked.add(person["id"])
 
-        for (top, right, bottom, left), person in boxes:
+        for (top, right, bottom, left), person, score in boxes:
             colour = (0, 255, 0) if person else (0, 0, 255)  # BGR
-            label = person["name"] if person else "Unknown"
-            if person and check_blink and person["id"] not in marked:
-                label += " - blink"
+            label = f"{person['name']} {score}%" if person else "Unknown"
+            if check_blink and person and person["id"] not in marked and person["id"] in checks:
+                label += f" - {checks[person['id']].prompt}"
             cv2.rectangle(frame, (left, top), (right, bottom), colour, 2)
             cv2.putText(frame, label, (left, max(top - 10, 20)),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.8, colour, 2)

@@ -9,6 +9,7 @@ import streamlit as st
 
 import database as db
 import face_utils
+import insights
 import notifier
 import reports
 
@@ -209,7 +210,8 @@ def recognise(shot, action="Check in"):
         return [("warning", "No face found", "Try again with better light.")]
     results = []
     for encoding in encodings:
-        person, _ = face_utils.match(encoding, persons, db.get_tolerance())
+        tolerance = db.get_tolerance()
+        person, distance = face_utils.match(encoding, persons, tolerance)
         if person is None:
             results.append(("error", "Unknown face", "Attendance not marked."))
             continue
@@ -220,6 +222,7 @@ def recognise(shot, action="Check in"):
                           "no check-in": ("warning", "Check in first.")}[outcome]
             results.append((kind, person["name"], text))
             continue
+        score = f" · Match score {face_utils.match_score(distance, tolerance)}%"
         new = db.mark_attendance(person["id"])
         records = db.get_attendance()
         row = records[(records["Name"] == person["name"])
@@ -227,10 +230,10 @@ def recognise(shot, action="Check in"):
         if new:
             notifier.notify(person)
             kind = "late" if row["Status"] == "Late" else "success"
-            results.append((kind, person["name"], f"Marked {row['Status']} at {row['Time']}"))
+            results.append((kind, person["name"], f"Marked {row['Status']} at {row['Time']}{score}"))
         else:
             results.append(("info", person["name"],
-                            f"Already marked at {row['Time']} ({row['Status']})"))
+                            f"Already marked at {row['Time']} ({row['Status']}){score}"))
     return results
 
 
@@ -254,6 +257,10 @@ def student_tab():
     for col, label in zip(cols, ["Present", "Late", "Absent"]):
         col.metric(label, int(row[label]))
     cols[3].metric("Attendance", f"{row['Attendance %']}%")
+    estimate = insights.forecast([person], records, db.get_calendar())
+    if not estimate.empty:
+        st.info(f"Predicted: {estimate.iloc[0]['Predicted %']}%. "
+                f"For 75%: {estimate.iloc[0]['To reach the limit']}.")
     st.dataframe(mine.drop(columns="Name"), hide_index=True)
 
 
@@ -321,6 +328,7 @@ def analytics_tab():
     else:
         st.warning(f"{len(low)} below {limit}%: " + ", ".join(
             f"{r['Name']} ({r['Attendance %']}%)" for _, r in low.iterrows()))
+    insights_section(persons, records, limit)
     left, right = st.columns(2)
     left.plotly_chart(px.bar(table, x="Name", y="Attendance %", range_y=[0, 100]))
     totals = [table["Present"].sum(), table["Absent"].sum()]
@@ -337,6 +345,19 @@ def analytics_tab():
             st.caption("Log in as admin to download the report.")
     else:
         st.caption("Pick a month to generate its report.")
+
+
+def insights_section(persons, records, limit):
+    calendar = db.get_calendar()
+    st.subheader("Attendance anomalies")
+    found = insights.anomalies(persons, records, calendar)
+    if found.empty:
+        st.success("No anomalies found.")
+    else:
+        st.dataframe(found, hide_index=True)
+    st.subheader("Attendance prediction")
+    st.caption("An estimate from past attendance and the future Class days in the calendar.")
+    st.dataframe(insights.forecast(persons, records, calendar, limit), hide_index=True)
 
 
 def manual_entry():
