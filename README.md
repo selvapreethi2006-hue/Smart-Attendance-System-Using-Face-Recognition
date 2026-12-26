@@ -60,15 +60,19 @@ was marked, counted from the person's registration date.
 - Added the OpenCV live detection script and admin login
 - Added CSV export, attendance charts and an email report option
 
-### 26.12.2026: Improvements and integration
+### 24.12.2026: Improvements and integration
 - Changed registration to require 2-3 photos per person
 - Restructured the code into separate database, recognition, report and email modules
 - Replaced the fixed admin password with a hashed password set on first use
 - Added checks against registering the same face twice
+  
+## 25.12.2026: Improvements and integration
 - Added Excel export and monthly report download
 - Linked the saved tolerance setting to both the web app and live detection
 - Updated the GitHub repository and added setup instructions
 - Added late marking, a low attendance alert and a blink check for live detection
+  
+ ## 26.12.2026: Improvements and integration
 - Added a blue theme, a Home dashboard and result cards after marking
 - Added manual attendance correction, a trend chart, a top attendance list and new styling
 - Added a class/holiday calendar, check-out time, student view, database backup and voice greeting
