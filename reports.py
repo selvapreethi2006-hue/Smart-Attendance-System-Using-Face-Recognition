@@ -1,15 +1,23 @@
 """Attendance percentage, monthly reports and exports."""
 import io
+from datetime import date
 
 import pandas as pd
 
 
-def summary(persons, records, month=None):
-    """One row per person. A working day is any day on which someone was marked.
-    Days before a person registered are not counted against them."""
+def summary(persons, records, month=None, calendar=None):
+    """One row per person. A working day is a past or current Class day, or any day
+    on which someone was marked. Holidays never count. Days before a person
+    registered are not counted against them."""
+    calendar = calendar or {}
+    holidays = {d for d, kind in calendar.items() if kind == "Holiday"}
+    today = date.today().isoformat()
+    classes = {d for d, kind in calendar.items() if kind == "Class" and d <= today}
+    records = records[~records["Date"].isin(holidays)]
     if month:
         records = records[records["Date"].str.startswith(month)]
-    working = sorted(records["Date"].unique())
+        classes = {d for d in classes if d.startswith(month)}
+    working = set(records["Date"]) | classes
     rows = []
     for p in persons:
         present = set(records.loc[records["Name"] == p["name"], "Date"])

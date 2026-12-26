@@ -6,6 +6,8 @@ python live_detect.py --mark --no-blink   mark without the blink check
 Press q to quit.
 """
 import argparse
+import subprocess
+import sys
 
 import cv2
 
@@ -18,8 +20,18 @@ SCALE = 0.5  # detect on a smaller frame for speed
 CONFIRM = 3  # processed frames in a row needed before marking
 
 
+SPEAK = "import sys, pyttsx3; e = pyttsx3.init(); e.say(sys.argv[1]); e.runAndWait()"
+
+
+def greet(name):
+    """Speak in a separate process so the video does not freeze."""
+    subprocess.Popen([sys.executable, "-c", SPEAK, f"Welcome {name}"],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def mark(person):
     if db.mark_attendance(person["id"]):
+        greet(person["name"])
         notifier.notify(person)
         print("Marked:", person["name"])
 

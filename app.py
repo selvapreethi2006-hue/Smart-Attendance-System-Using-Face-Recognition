@@ -2,7 +2,7 @@
 import hashlib
 import html
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import plotly.express as px
 import streamlit as st
@@ -89,6 +89,9 @@ def home_tab():
     cols[0].metric("Registered", len(persons))
     cols[1].metric("Present", len(today))
     cols[2].metric("Late", int((today["Status"] == "Late").sum()))
+    if db.get_calendar().get(datetime.now().strftime("%Y-%m-%d")) == "Holiday":
+        st.info("Today is a holiday. It does not count towards percentages.")
+        absent = []
     cols[3].metric("Absent", len(absent))
     cols[4].metric("Attendance", f"{100 * len(today) / len(persons):.0f}%" if persons else "-")
 
@@ -110,7 +113,7 @@ def home_tab():
     left.plotly_chart(chart)
 
     right.markdown("**Top attendance**")
-    top = reports.summary(persons, records).sort_values("Attendance %", ascending=False).head(5)
+    top = reports.summary(persons, records, calendar=db.get_calendar()).sort_values("Attendance %", ascending=False).head(5)
     for medal, (_, row) in zip(["🥇", "🥈", "🥉", "🏅", "🏅"], top.iterrows()):
         right.progress(int(row["Attendance %"]), text=f"{medal} {row['Name']}: {row['Attendance %']}%")
 
@@ -182,12 +185,13 @@ def register(name, email, photos):
 
 
 def mark_tab():
+    action = st.radio("Action", ["Check in", "Check out"], horizontal=True)
     shot = st.camera_input("Look at the camera", key="mark_cam")
     if shot:
-        digest = hashlib.sha256(shot.getvalue()).hexdigest()
+        digest = action + hashlib.sha256(shot.getvalue()).hexdigest()
         if st.session_state.get("last_shot") != digest:  # process each photo once
             st.session_state["last_shot"] = digest
-            st.session_state["results"] = recognise(shot)
+            st.session_state["results"] = recognise(shot, action)
         for result in st.session_state["results"]:
             card(*result)
 
@@ -198,7 +202,7 @@ def mark_tab():
     st.dataframe(today, hide_index=True)
 
 
-def recognise(shot):
+def recognise(shot, action="Check in"):
     persons = db.get_persons()
     _, encodings = face_utils.detect(face_utils.load_image(shot))
     if not encodings:
@@ -208,6 +212,13 @@ def recognise(shot):
         person, _ = face_utils.match(encoding, persons, db.get_tolerance())
         if person is None:
             results.append(("error", "Unknown face", "Attendance not marked."))
+            continue
+        if action == "Check out":
+            outcome = db.check_out(person["id"])
+            kind, text = {"done": ("success", "Checked out. See you next time."),
+                          "already": ("info", "Already checked out today."),
+                          "no check-in": ("warning", "Check in first.")}[outcome]
+            results.append((kind, person["name"], text))
             continue
         new = db.mark_attendance(person["id"])
         records = db.get_attendance()
@@ -221,6 +232,49 @@ def recognise(shot):
             results.append(("info", person["name"],
                             f"Already marked at {row['Time']} ({row['Status']})"))
     return results
+
+
+def student_tab():
+    st.write("Take a photo to see your own attendance.")
+    shot = st.camera_input("Look at the camera", key="me_cam")
+    if not shot:
+        return
+    persons = db.get_persons()
+    _, encodings = face_utils.detect(face_utils.load_image(shot))
+    if len(encodings) != 1:
+        return st.warning("Make sure exactly one face is in the photo.")
+    person, _ = face_utils.match(encodings[0], persons, db.get_tolerance())
+    if person is None:
+        return st.error("Face not recognised.")
+    records = db.get_attendance()
+    mine = records[records["Name"] == person["name"]]
+    row = reports.summary([person], records, calendar=db.get_calendar()).iloc[0]
+    st.subheader(person["name"])
+    cols = st.columns(4)
+    for col, label in zip(cols, ["Present", "Late", "Absent"]):
+        col.metric(label, int(row[label]))
+    cols[3].metric("Attendance", f"{row['Attendance %']}%")
+    st.dataframe(mine.drop(columns="Name"), hide_index=True)
+
+
+def calendar_editor():
+    st.subheader("Class and holiday calendar")
+    with st.form("calendar"):
+        start = st.date_input("From")
+        end = st.date_input("To")
+        kind = st.radio("Set as", ["Holiday", "Class", "Remove setting"], horizontal=True)
+        skip = st.checkbox("Skip Sundays", value=True)
+        if st.form_submit_button("Apply"):
+            if end < start or (end - start).days > 366:
+                st.error("Choose an end date from the start date up to one year later.")
+            else:
+                days = [start + timedelta(n) for n in range((end - start).days + 1)]
+                days = [d for d in days if not (skip and d.weekday() == 6)]
+                db.set_days(days, None if kind == "Remove setting" else kind)
+                st.success(f"Updated {len(days)} day(s).")
+    calendar = db.get_calendar()
+    if calendar:
+        st.dataframe({"Date": list(calendar), "Type": list(calendar.values())}, hide_index=True)
 
 
 def log_tab():
@@ -251,7 +305,7 @@ def analytics_tab():
     months = sorted({d[:7] for d in records["Date"]}, reverse=True)
     choice = st.selectbox("Period", ["All time"] + months)
     month = None if choice == "All time" else choice
-    table = reports.summary(persons, records, month)
+    table = reports.summary(persons, records, month, db.get_calendar())
 
     st.subheader("Attendance percentage")
     st.dataframe(table, hide_index=True)
@@ -317,6 +371,12 @@ def manage_tab():
         st.success("Saved.")
 
     manual_entry()
+    calendar_editor()
+
+    st.subheader("Backup")
+    st.caption("The file holds face data and emails. Keep it private.")
+    st.download_button("Download database backup", db.backup_bytes(),
+                       f"attendance_backup_{datetime.now():%Y%m%d}.db")
 
     st.subheader("Delete a person")
     persons = {p["name"]: p["id"] for p in db.get_persons()}
@@ -332,7 +392,7 @@ def manage_tab():
 
 
 admin_sidebar()
-tabs = st.tabs(["🏠 Home", "📝 Register", "📸 Mark Attendance", "📋 Attendance Log", "📊 Analytics", "⚙️ Manage"])
-for tab, render in zip(tabs, [home_tab, register_tab, mark_tab, log_tab, analytics_tab, manage_tab]):
+tabs = st.tabs(["🏠 Home", "📝 Register", "📸 Mark Attendance", "📋 Attendance Log", "📊 Analytics", "🎓 My Attendance", "⚙️ Manage"])
+for tab, render in zip(tabs, [home_tab, register_tab, mark_tab, log_tab, analytics_tab, student_tab, manage_tab]):
     with tab:
         render()

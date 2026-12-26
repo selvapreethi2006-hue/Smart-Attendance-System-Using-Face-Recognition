@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import os
 import sqlite3
+import tempfile
 from contextlib import contextmanager
 from datetime import datetime
 
@@ -42,12 +43,15 @@ def init_db():
             time TEXT NOT NULL,
             UNIQUE (person_id, date)
         );
+        CREATE TABLE IF NOT EXISTS calendar (date TEXT PRIMARY KEY, kind TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
         """)
         # upgrade databases created before late marking was added
         columns = [row[1] for row in c.execute("PRAGMA table_info(attendance)")]
         if "status" not in columns:
             c.execute("ALTER TABLE attendance ADD COLUMN status TEXT NOT NULL DEFAULT 'Present'")
+        if "checkout" not in columns:
+            c.execute("ALTER TABLE attendance ADD COLUMN checkout TEXT")
 
 
 # ---------- persons ----------
@@ -92,10 +96,61 @@ def mark_attendance(person_id, when=None):
 
 def get_attendance():
     with connect() as c:
-        return pd.read_sql_query(
-            """SELECT p.name AS Name, a.date AS Date, a.time AS Time, a.status AS Status
+        records = pd.read_sql_query(
+            """SELECT p.name AS Name, a.date AS Date, a.time AS Time, a.status AS Status,
+                      a.checkout AS "Check Out"
                FROM attendance a JOIN persons p ON p.id = a.person_id
                ORDER BY a.date DESC, a.time DESC""", c)
+    spent = (pd.to_datetime(records["Check Out"], format="%H:%M:%S")
+             - pd.to_datetime(records["Time"], format="%H:%M:%S"))
+    records["Hours"] = (spent.dt.total_seconds() / 3600).round(2)
+    records["Check Out"] = records["Check Out"].fillna("")
+    return records
+
+
+def check_out(person_id, when=None):
+    """Return 'done', 'already' or 'no check-in' for today."""
+    when = when or datetime.now()
+    day = when.strftime("%Y-%m-%d")
+    with connect() as c:
+        row = c.execute("SELECT checkout FROM attendance WHERE person_id = ? AND date = ?",
+                        (person_id, day)).fetchone()
+        if row is None:
+            return "no check-in"
+        if row[0]:
+            return "already"
+        c.execute("UPDATE attendance SET checkout = ? WHERE person_id = ? AND date = ?",
+                  (when.strftime("%H:%M:%S"), person_id, day))
+    return "done"
+
+
+# ---------- calendar ----------
+def set_days(days, kind):
+    """kind is 'Class', 'Holiday' or None (remove the setting)."""
+    with connect() as c:
+        for day in days:
+            if kind:
+                c.execute("INSERT OR REPLACE INTO calendar (date, kind) VALUES (?, ?)",
+                          (day.isoformat(), kind))
+            else:
+                c.execute("DELETE FROM calendar WHERE date = ?", (day.isoformat(),))
+
+
+def get_calendar():
+    with connect() as c:
+        return dict(c.execute("SELECT date, kind FROM calendar ORDER BY date"))
+
+
+def backup_bytes():
+    """A consistent copy of the whole database."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "backup.db")
+        target = sqlite3.connect(path)
+        with connect() as c:
+            c.backup(target)
+        target.close()
+        with open(path, "rb") as f:
+            return f.read()
 
 
 def add_manual(person_id, when):

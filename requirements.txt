@@ -3,6 +3,7 @@ opencv-python
 numpy
 pandas
 plotly
+pyttsx3
 openpyxl
 pillow
 click

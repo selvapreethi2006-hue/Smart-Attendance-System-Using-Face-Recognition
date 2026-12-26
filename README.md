@@ -71,3 +71,4 @@ was marked, counted from the person's registration date.
 - Added late marking, a low attendance alert and a blink check for live detection
 - Added a blue theme, a Home dashboard and result cards after marking
 - Added manual attendance correction, a trend chart, a top attendance list and new styling
+- Added a class/holiday calendar, check-out time, student view, database backup and voice greeting
