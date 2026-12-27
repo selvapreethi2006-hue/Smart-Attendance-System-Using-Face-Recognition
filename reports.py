@@ -3,6 +3,7 @@ import io
 from datetime import date
 
 import pandas as pd
+from fpdf import FPDF
 
 
 def summary(persons, records, month=None, calendar=None):
@@ -28,6 +29,24 @@ def summary(persons, records, month=None, calendar=None):
                      "Absent": len(eligible) - len(present),
                      "Working Days": len(eligible), "Attendance %": pct})
     return pd.DataFrame(rows, columns=["Name", "Present", "Late", "Absent", "Working Days", "Attendance %"])
+
+
+def to_pdf(title, table):
+    """A printable table. Characters outside Latin-1 are shown as '?'."""
+    def clean(value):
+        return str(value).encode("latin-1", "replace").decode("latin-1")
+
+    pdf = FPDF(orientation="L")
+    pdf.add_page()
+    pdf.set_font("Helvetica", "B", 16)
+    pdf.cell(0, 10, clean(title), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", size=10)
+    with pdf.table() as grid:
+        for values in [list(table.columns)] + table.astype(str).values.tolist():
+            row = grid.row()
+            for value in values:
+                row.cell(clean(value))
+    return bytes(pdf.output())
 
 
 def to_excel(sheets):

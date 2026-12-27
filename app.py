@@ -2,6 +2,7 @@
 import hashlib
 import html
 import re
+import time
 from datetime import datetime, timedelta
 
 import plotly.express as px
@@ -96,11 +97,16 @@ def home_tab():
     cols[3].metric("Absent", len(absent))
     cols[4].metric("Attendance", f"{100 * len(today) / len(persons):.0f}%" if persons else "-")
 
+    is_admin = st.session_state.get("admin")
+    if not is_admin:
+        st.caption("Log in as admin to see names.")
+
     left, right = st.columns(2)
-    left.markdown("**Present today**")
-    left.dataframe(today[["Name", "Time", "Status"]], hide_index=True)
-    right.markdown("**Not yet marked**")
-    right.dataframe({"Name": absent}, hide_index=True)
+    if is_admin:
+        left.markdown("**Present today**")
+        left.dataframe(today[["Name", "Time", "Status"]], hide_index=True)
+        right.markdown("**Not yet marked**")
+        right.dataframe({"Name": absent}, hide_index=True)
 
     if records.empty:
         return
@@ -113,6 +119,8 @@ def home_tab():
     chart.update_yaxes(rangemode="tozero")
     left.plotly_chart(chart)
 
+    if not is_admin:
+        return
     right.markdown("**Top attendance**")
     top = reports.summary(persons, records, calendar=db.get_calendar()).sort_values("Attendance %", ascending=False).head(5)
     for medal, (_, row) in zip(["🥇", "🥈", "🥉", "🏅", "🏅"], top.iterrows()):
@@ -130,6 +138,8 @@ def register_tab():
 
     name = st.text_input("Full name", key=f"name{n}").strip()
     email = st.text_input("Email (optional)", key=f"email{n}").strip()
+    roll_no = st.text_input("Roll number (optional)", key=f"roll{n}").strip()
+    department = st.text_input("Department (optional)", key=f"dept{n}").strip().upper()
     source = st.radio("Photo source", ["Webcam", "Upload"], horizontal=True)
 
     if source == "Webcam":
@@ -153,32 +163,50 @@ def register_tab():
 
     st.caption(f"{len(photos)} photo(s) selected")
     if st.button("Register", type="primary"):
-        register(name, email, photos)
+        register(name, email, photos, roll_no, department)
 
 
-def register(name, email, photos):
-    import io
+def check_details(name, email, roll_no, department, persons):
+    """Return an error message, or None if the details are acceptable."""
     if not re.fullmatch(r"[^\W\d_][\w .'-]{1,59}", name):
-        return st.error("Enter a name of 2–60 characters that starts with a letter.")
+        return "Enter a name of 2–60 characters that starts with a letter."
     if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
-        return st.error("That email address is not valid.")
-    if not 2 <= len(photos) <= 3:
-        return st.error("Provide 2 or 3 photos.")
-    persons = db.get_persons()
+        return "That email address is not valid."
+    for label, value in (("Roll number", roll_no), ("Department", department)):
+        if value and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ./&-]{0,29}", value):
+            return f"{label}: use up to 30 letters, numbers, spaces or . / & -"
     if any(p["name"].lower() == name.lower() for p in persons):
-        return st.error("That name is already registered. Add a roll number to tell them apart.")
+        return "That name is already registered. Add an initial to tell them apart."
+    if roll_no and any(p["roll_no"].lower() == roll_no.lower() for p in persons):
+        return "That roll number is already in use."
 
+
+def encode_photos(photos, others):
+    """Return (encodings, None), or (None, error message)."""
+    import io
     encodings = []
     for i, data in enumerate(photos, 1):
         _, found = face_utils.detect(face_utils.load_image(io.BytesIO(data)))
         if len(found) != 1:
-            return st.error(f"Photo {i} has {len(found)} faces. Each photo needs exactly one.")
-        other, _ = face_utils.match(found[0], persons, db.get_tolerance())
+            return None, f"Photo {i} has {len(found)} faces. Each photo needs exactly one."
+        other, _ = face_utils.match(found[0], others, db.get_tolerance())
         if other:
-            return st.error(f"This face is already registered as {other['name']}.")
+            return None, f"This face is already registered as {other['name']}."
         encodings.append(found[0])
+    return encodings, None
 
-    db.add_person(name, email, encodings)
+
+def register(name, email, photos, roll_no="", department=""):
+    persons = db.get_persons()
+    error = check_details(name, email, roll_no, department, persons)
+    if error:
+        return st.error(error)
+    if not 2 <= len(photos) <= 3:
+        return st.error("Provide 2 or 3 photos.")
+    encodings, error = encode_photos(photos, persons)
+    if error:
+        return st.error(error)
+    db.add_person(name, email, encodings, roll_no, department)
     st.session_state["photos"] = []
     st.session_state["round"] += 1
     st.session_state["flash"] = f"Registered {name}."
@@ -200,18 +228,26 @@ def mark_tab():
     records = db.get_attendance()
     today = records[records["Date"] == datetime.now().strftime("%Y-%m-%d")]
     st.metric("Present today", len(today))
-    st.dataframe(today, hide_index=True)
+    if st.session_state.get("admin"):
+        st.dataframe(today, hide_index=True)
 
 
 def recognise(shot, action="Check in"):
     persons = db.get_persons()
-    _, encodings = face_utils.detect(face_utils.load_image(shot))
+    image = face_utils.load_image(shot)
+    brightness = float(image.mean())
+    started = time.perf_counter()
+    _, encodings = face_utils.detect(image)
+    detect_ms = 1000 * (time.perf_counter() - started)
     if not encodings:
+        db.log_performance("no face", None, brightness, detect_ms)
         return [("warning", "No face found", "Try again with better light.")]
     results = []
     for encoding in encodings:
         tolerance = db.get_tolerance()
         person, distance = face_utils.match(encoding, persons, tolerance)
+        db.log_performance("recognised" if person else "unknown",
+                           distance if persons else None, brightness, detect_ms)
         if person is None:
             results.append(("error", "Unknown face", "Attendance not marked."))
             continue
@@ -293,6 +329,9 @@ def log_tab():
     left, right = st.columns(2)
     names = left.multiselect("Name", sorted(records["Name"].unique()))
     day = right.date_input("Date", value=None)
+    departments = st.multiselect("Department", sorted(set(records["Department"]) - {""}), key="log_dept")
+    if departments:
+        records = records[records["Department"].isin(departments)]
     if names:
         records = records[records["Name"].isin(names)]
     if day:
@@ -316,6 +355,9 @@ def analytics_tab():
     months = sorted({d[:7] for d in records["Date"]}, reverse=True)
     choice = st.selectbox("Period", ["All time"] + months)
     month = None if choice == "All time" else choice
+    department = st.selectbox("Department", ["All"] + sorted({p["department"] for p in persons} - {""}))
+    if department != "All":
+        persons = [p for p in persons if p["department"] == department]
     table = reports.summary(persons, records, month, db.get_calendar())
 
     st.subheader("Attendance percentage")
@@ -336,11 +378,18 @@ def analytics_tab():
 
     if month:
         st.subheader(f"Monthly report: {month}")
-        detail = records[records["Date"].str.startswith(month)]
+        detail = records[records["Date"].str.startswith(month)
+                         & records["Name"].isin(table["Name"])]
         if st.session_state.get("admin"):
             st.download_button("Download monthly report",
                                reports.to_excel({"Summary": table, "Records": detail}),
                                f"report_{month}.xlsx")
+            rolls = {p["name"]: p["roll_no"] for p in persons}
+            printable = table.copy()
+            printable.insert(1, "Roll No", printable["Name"].map(rolls))
+            title = f"Attendance report {month}" + ("" if department == "All" else f" - {department}")
+            st.download_button("Download PDF report", reports.to_pdf(title, printable),
+                               f"report_{month}.pdf", "application/pdf")
         else:
             st.caption("Log in as admin to download the report.")
     else:
@@ -379,6 +428,51 @@ def manual_entry():
                 st.info(f"{name} already has an entry on that date.")
 
 
+def performance_section():
+    st.subheader("Recognition performance")
+    log = db.get_performance()
+    if log.empty:
+        return st.caption("Nothing recorded yet. Attempts in Mark Attendance are logged here.")
+    cols = st.columns(4)
+    cols[0].metric("Attempts", len(log))
+    cols[1].metric("Recognised", f"{100 * (log['result'] == 'recognised').mean():.0f}%")
+    cols[2].metric("Avg time", f"{log['milliseconds'].mean():.0f} ms")
+    cols[3].metric("Dim images", int((log["brightness"] < face_utils.DARK).sum()))
+    st.download_button("Download performance log", log.to_csv(index=False).encode("utf-8"),
+                       "performance.csv", "text/csv")
+
+
+def edit_person():
+    st.subheader("Edit a person")
+    persons = db.get_persons()
+    if not persons:
+        return st.caption("Nobody is registered.")
+    by_name = {p["name"]: p for p in persons}
+    person = by_name[st.selectbox("Person to edit", list(by_name))]
+    others = [p for p in persons if p["id"] != person["id"]]
+    key = person["id"]
+    with st.form(f"edit{key}"):
+        name = st.text_input("Full name", person["name"], key=f"en{key}").strip()
+        email = st.text_input("Email", person["email"] or "", key=f"ee{key}").strip()
+        roll_no = st.text_input("Roll number", person["roll_no"], key=f"er{key}").strip()
+        department = st.text_input("Department", person["department"], key=f"ed{key}").strip().upper()
+        files = st.file_uploader("New photos (optional, 2–3)", type=["jpg", "jpeg", "png"],
+                                 accept_multiple_files=True, key=f"ep{key}")
+        if not st.form_submit_button("Save changes"):
+            return
+    error = check_details(name, email, roll_no, department, others)
+    encodings = None
+    if not error and files:
+        if not 2 <= len(files) <= 3:
+            error = "Provide 2 or 3 photos."
+        else:
+            encodings, error = encode_photos([f.getvalue() for f in files], others)
+    if error:
+        return st.error(error)
+    db.update_person(key, name, email, roll_no, department, encodings)
+    st.success(f"Saved {name}.")
+
+
 def manage_tab():
     if need_admin():
         return
@@ -395,8 +489,10 @@ def manage_tab():
         db.set_setting("start_time", start.strftime("%H:%M"))
         st.success("Saved.")
 
+    edit_person()
     manual_entry()
     calendar_editor()
+    performance_section()
 
     st.subheader("Backup")
     st.caption("The file holds face data and emails. Keep it private.")

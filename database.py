@@ -44,8 +44,14 @@ def init_db():
             UNIQUE (person_id, date)
         );
         CREATE TABLE IF NOT EXISTS calendar (date TEXT PRIMARY KEY, kind TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS performance (
+            logged_at TEXT, result TEXT, distance REAL, brightness REAL, milliseconds REAL);
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
         """)
+        person_columns = [row[1] for row in c.execute("PRAGMA table_info(persons)")]
+        for column in ("roll_no", "department"):
+            if column not in person_columns:
+                c.execute(f"ALTER TABLE persons ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
         # upgrade databases created before late marking was added
         columns = [row[1] for row in c.execute("PRAGMA table_info(attendance)")]
         if "status" not in columns:
@@ -55,25 +61,37 @@ def init_db():
 
 
 # ---------- persons ----------
-def add_person(name, email, encodings):
+def add_person(name, email, encodings, roll_no="", department=""):
     blob = np.asarray(encodings, dtype=np.float64).tobytes()
     with connect() as c:
         c.execute(
-            "INSERT INTO persons (name, email, encodings, registered_on) VALUES (?, ?, ?, ?)",
-            (name, email or None, blob, datetime.now().strftime("%Y-%m-%d")),
+            "INSERT INTO persons (name, email, encodings, registered_on, roll_no, department) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (name, email or None, blob, datetime.now().strftime("%Y-%m-%d"), roll_no, department),
         )
 
 
 def get_persons():
     with connect() as c:
         rows = c.execute(
-            "SELECT id, name, email, encodings, registered_on FROM persons ORDER BY name"
+            "SELECT id, name, email, encodings, registered_on, roll_no, department "
+            "FROM persons ORDER BY name"
         ).fetchall()
     return [
-        {"id": i, "name": n, "email": e, "registered_on": r,
+        {"id": i, "name": n, "email": e, "registered_on": r, "roll_no": roll, "department": dept,
          "encodings": np.frombuffer(b, dtype=np.float64).reshape(-1, 128)}
-        for i, n, e, b, r in rows
+        for i, n, e, b, r, roll, dept in rows
     ]
+
+
+def update_person(person_id, name, email, roll_no, department, encodings=None):
+    """Change details, and the face data if new encodings are given. Attendance is kept."""
+    with connect() as c:
+        c.execute("UPDATE persons SET name = ?, email = ?, roll_no = ?, department = ? WHERE id = ?",
+                  (name, email or None, roll_no, department, person_id))
+        if encodings is not None:
+            blob = np.asarray(encodings, dtype=np.float64).tobytes()
+            c.execute("UPDATE persons SET encodings = ? WHERE id = ?", (blob, person_id))
 
 
 def delete_person(person_id):
@@ -98,7 +116,8 @@ def get_attendance():
     with connect() as c:
         records = pd.read_sql_query(
             """SELECT p.name AS Name, a.date AS Date, a.time AS Time, a.status AS Status,
-                      a.checkout AS "Check Out"
+                      a.checkout AS "Check Out", p.roll_no AS "Roll No",
+                      p.department AS Department
                FROM attendance a JOIN persons p ON p.id = a.person_id
                ORDER BY a.date DESC, a.time DESC""", c)
     spent = (pd.to_datetime(records["Check Out"], format="%H:%M:%S")
@@ -122,6 +141,19 @@ def check_out(person_id, when=None):
         c.execute("UPDATE attendance SET checkout = ? WHERE person_id = ? AND date = ?",
                   (when.strftime("%H:%M:%S"), person_id, day))
     return "done"
+
+
+# ---------- performance log (no names or images) ----------
+def log_performance(result, distance, brightness, milliseconds):
+    with connect() as c:
+        c.execute("INSERT INTO performance VALUES (?, ?, ?, ?, ?)",
+                  (datetime.now().isoformat(timespec="seconds"), result,
+                   distance, brightness, milliseconds))
+
+
+def get_performance():
+    with connect() as c:
+        return pd.read_sql_query("SELECT * FROM performance ORDER BY logged_at DESC", c)
 
 
 # ---------- calendar ----------

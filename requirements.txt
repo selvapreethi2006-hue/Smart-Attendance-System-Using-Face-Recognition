@@ -4,6 +4,8 @@ numpy
 pandas
 plotly
 pyttsx3
+matplotlib
+fpdf2>=2.7
 openpyxl
 pillow
 click

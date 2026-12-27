@@ -103,7 +103,7 @@ Set these environment variables before starting: `SMTP_HOST`, `SMTP_PORT` (defau
 - Accuracy drops with very poor light, masks or side angles.
 - The match score comes from face distance and is not a probability.
 - Anomaly detection and prediction use statistical rules, not a trained model.
-- Home and Mark Attendance show names without a login.
+- Names on Home and Mark Attendance are shown only to the admin.
 - Face encodings are biometric data. Get consent, and keep `attendance.db` and backups private.
 
 ## Daily Work Log
@@ -132,3 +132,12 @@ Set these environment variables before starting: `SMTP_HOST`, `SMTP_PORT` (defau
 - Added a class/holiday calendar, check-out time, student view, database backup and voice greeting
 - Made the Attendance Log and Analytics tabs admin-only
 - Added head-turn anti-spoofing, low-light enhancement, match score, anomaly detection and prediction
+
+### 27.12.2026: Evaluation
+- Added `evaluate.py` to measure accuracy and false accepts at different tolerances
+- Added performance logging (result, face distance, brightness, detection time)
+
+## Accuracy evaluation
+Put photos in `dataset/<person name>/` and run `python evaluate.py dataset`. Use photos only
+with each person's permission. The `dataset` and `results` folders are not uploaded to GitHub.
+- Added roll number and department, editing of a person, a PDF report and hidden names for students
