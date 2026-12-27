@@ -141,3 +141,9 @@ Set these environment variables before starting: `SMTP_HOST`, `SMTP_PORT` (defau
 Put photos in `dataset/<person name>/` and run `python evaluate.py dataset`. Use photos only
 with each person's permission. The `dataset` and `results` folders are not uploaded to GitHub.
 - Added roll number and department, editing of a person, a PDF report and hidden names for students
+- Added an SFace model option to compare recognition accuracy with dlib
+
+## Model comparison
+Run `python evaluate.py dataset --model both`. SFace and the YuNet detector come from the OpenCV Zoo
+(Apache 2.0 and MIT) and are downloaded into `models/` on first use. The web app still uses dlib.
+The two models have different distance scales, so their tolerances are not interchangeable.

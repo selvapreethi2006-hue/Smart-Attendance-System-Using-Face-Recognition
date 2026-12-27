@@ -5,3 +5,4 @@ attendance.db
 *.db
 dataset/
 results/
+models/
