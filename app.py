@@ -513,6 +513,9 @@ def manage_tab():
 
 
 admin_sidebar()
+if not st.session_state.get("admin"):
+    st.info("Log in as admin (sidebar) to use the app.")
+    st.stop()
 tabs = st.tabs(["🏠 Home", "📝 Register", "📸 Mark Attendance", "📋 Attendance Log", "📊 Analytics", "🎓 My Attendance", "⚙️ Manage"])
 for tab, render in zip(tabs, [home_tab, register_tab, mark_tab, log_tab, analytics_tab, student_tab, manage_tab]):
     with tab:

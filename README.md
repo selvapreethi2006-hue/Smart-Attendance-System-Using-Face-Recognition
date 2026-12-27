@@ -67,12 +67,12 @@ Restart `live_detect.py` after registering people or changing the tolerance.
 ## Web app tabs
 | Tab | Purpose | Admin login |
 |---|---|---|
-| Home | Today's summary and charts | No |
+| Home | Today's summary and charts | Yes |
 | Register | Add a person | Yes |
-| Mark Attendance | Check in or check out | No |
+| Mark Attendance | Check in or check out | Yes |
 | Attendance Log | View and export records | Yes |
 | Analytics | Percentages, charts, anomalies, prediction | Yes |
-| My Attendance | A person's own record | No (face recognition) |
+| My Attendance | A person's own record | Yes |
 | Manage | Tolerance, start time, calendar, manual entry, backup, delete | Yes |
 
 ## Files
@@ -103,7 +103,7 @@ Set these environment variables before starting: `SMTP_HOST`, `SMTP_PORT` (defau
 - Accuracy drops with very poor light, masks or side angles.
 - The match score comes from face distance and is not a probability.
 - Anomaly detection and prediction use statistical rules, not a trained model.
-- Names on Home and Mark Attendance are shown only to the admin.
+- The whole web app needs the admin login. `live_detect.py` does not.
 - Face encodings are biometric data. Get consent, and keep `attendance.db` and backups private.
 
 ## Daily Work Log
