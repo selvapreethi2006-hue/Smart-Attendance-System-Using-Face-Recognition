@@ -208,6 +208,7 @@ def register(name, email, photos, roll_no="", department=""):
     if error:
         return st.error(error)
     db.add_person(name, email, encodings, roll_no, department)
+    notifier.welcome(name, email)
     st.session_state["photos"] = []
     st.session_state["round"] += 1
     st.session_state["flash"] = f"Registered {name}."
@@ -353,9 +354,42 @@ def group_tab():
         st.success(f"Marked {len(new)}. Already marked today: {len(chosen) - len(new)}.")
 
 
+def daily_report():
+    st.subheader("Daily present / absent report")
+    day = st.date_input("Report date", max_value=datetime.now().date()).isoformat()
+    persons = db.get_persons()
+    table = reports.daily(persons, db.get_attendance(), day)
+    if db.get_calendar().get(day) == "Holiday":
+        return st.info("This date is a holiday.")
+    if table.empty:
+        return st.caption("Nobody was registered on this date.")
+    absent = table[table["Status"] == "Absent"]
+    st.write(f"Present: {len(table) - len(absent)} · Absent: {len(absent)}")
+    st.dataframe(table, hide_index=True)
+    st.download_button("Download daily PDF", reports.to_pdf(f"Attendance on {day}", table),
+                       f"daily_{day}.pdf", "application/pdf")
+    st.download_button("Download daily Excel", reports.to_excel({day: table}), f"daily_{day}.xlsx")
+
+    if absent.empty:
+        return
+    if not notifier.is_configured():
+        return st.caption("Set the SMTP variables to email absentees.")
+    sure = st.checkbox(f"Send a warning email for {day} to {len(absent)} absent person(s)",
+                       key=f"warn_ok_{day}")
+    if st.button("Email absentees", disabled=not sure):
+        with st.spinner("Sending..."):
+            sent, failed = notifier.warn_absent(
+                [p for p in persons if p["name"] in set(absent["Name"])], day)
+        st.success(f"Sent {sent} email(s).")
+        if failed:
+            st.warning("Not sent (no email address or send error): " + ", ".join(failed))
+
+
 def log_tab():
     if need_admin():
         return
+    daily_report()
+    st.subheader("All records")
     records = db.get_attendance()
     if records.empty:
         return st.info("No attendance recorded yet.")

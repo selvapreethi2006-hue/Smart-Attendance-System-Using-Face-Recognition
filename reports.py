@@ -31,6 +31,20 @@ def summary(persons, records, month=None, calendar=None):
     return pd.DataFrame(rows, columns=["Name", "Present", "Late", "Absent", "Working Days", "Attendance %"])
 
 
+def daily(persons, records, day):
+    """Every person registered by that day, with their status (Absent if not marked)."""
+    marked = {r["Name"]: r for _, r in records[records["Date"] == day].iterrows()}
+    rows = []
+    for p in persons:
+        row = marked.get(p["name"])
+        if row is None and p["registered_on"] > day:
+            continue
+        rows.append({"Name": p["name"], "Roll No": p["roll_no"], "Department": p["department"],
+                     "Status": "Absent" if row is None else row["Status"],
+                     "Time": "" if row is None else row["Time"]})
+    return pd.DataFrame(rows, columns=["Name", "Roll No", "Department", "Status", "Time"])
+
+
 def to_pdf(title, table):
     """A printable table. Characters outside Latin-1 are shown as '?'."""
     def clean(value):

@@ -153,3 +153,4 @@ The two models have different distance scales, so their tolerances are not inter
 - Added a Group Photo tab that recognises many faces in one picture, with a review step before marking
 
 Group photo attendance has no liveness check, so the admin should upload only a photo taken in that class.
+- Added a daily present/absent report, absentee warning emails and a registration email
