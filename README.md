@@ -1,124 +1,67 @@
-# Smart Attendance System
-### A Web-Based Attendance System Using Face Recognition
+# 🎓 Smart Attendance System
 
-Smart Attendance System is a Python web application that records attendance by recognising faces
-from a webcam or a photo, replacing manual roll calls.
+**Your face is your roll call.** A web app that marks attendance from a webcam or a class photo.
 
-The application follows a **Register → Detect → Recognise → Record → Report** workflow.
+> Built with Python, Streamlit, face_recognition and SQLite
 
-## 1. Project Overview
+[Why](#-why-this-project) · [How it works](#-how-it-works) · [Who can do what](#-who-can-do-what) · [Quick start](#-quick-start) · [Test results](#-what-we-measured) · [Progress](#-weekly-progress)
 
-Manual attendance takes class time, is prone to mistakes and allows proxy entries. This system
-converts each face into a 128-number encoding, compares it with registered people and saves the
-attendance with date and time in a SQLite database.
+## 💡 Why this project
 
-**Project objective:** Build a fast, contactless attendance system for classrooms and offices,
-with clear reports and honest handling of its security limits.
-
-## 2. Key Objectives
-
-- Register people with 2-3 face photos.
-- Recognise faces and reject unknown ones.
-- Mark attendance once per day and prevent duplicates.
-- Provide separate areas for students and the admin.
-- Generate reports, charts and exports.
-- Reduce photo spoofing in the live camera mode.
-- Measure recognition accuracy instead of assuming it.
-
-## 3. Application Workflow
-
-1. **Register:** A student submits details and photos, and the admin approves them.
-2. **Detect:** Faces are located in the camera image or group photo.
-3. **Recognise:** Each face is compared with the saved encodings.
-4. **Record:** Attendance is saved as Present or Late, with check-out if used.
-5. **Report:** Students view their own record; the admin views and exports all records.
-
-## 4. Recognition Results
-
-| Result | Meaning | Application behaviour |
-|---|---|---|
-| Recognised | Face distance is within the tolerance. | Attendance is recorded once for the day. |
-| Unknown | No registered face is close enough. | Attendance is not recorded. |
-| No face | No face was detected. | The user is asked to try again. |
-
-**Important:** A recognised result is not proof that a live person was present. Only the live script
-checks for a blink and head turn.
-
-## 5. Features
-
-| Area | Features |
+| The classroom problem | What this system does |
 |---|---|
-| Student area | Self-registration, check-in, check-out, personal dashboard |
-| Admin area | Approval, editing, deletion, manual entry, calendar, backup |
-| Attendance | Single face, group photo, late marking |
-| Reports | Daily and monthly reports, charts, anomalies, prediction |
-| Export | CSV, Excel, PDF |
-| Notifications | Optional email for registration, attendance and absence; voice greeting |
+| Roll calls take teaching time | Marks one face, or a whole class from one photo |
+| Friends answer for each other | Live mode asks for a blink and a head turn |
+| Absences are noticed late | Flags patterns and can email absentees |
+| Students don't know their percentage | Gives each student a personal dashboard |
 
-## 6. Technology Stack
+## 🔄 How it works
 
-| Component | Technology |
-|---|---|
-| Language | Python |
-| Web interface | Streamlit |
-| Face recognition | face_recognition (dlib), SFace for comparison |
-| Image processing | OpenCV, Pillow |
-| Database | SQLite |
-| Data and charts | pandas, Plotly, Matplotlib |
-| Reports | openpyxl, fpdf2 |
-| Version control | Git and GitHub |
-
-## 7. System Architecture
-
-```text
-Student / Admin
-      |
-      v
-Streamlit Web App            live_detect.py
-      |                            |
-      v                            v
-Face Detection and Encoding   Blink and Head-Turn Check
-      |                            |
-      +------------+---------------+
-                   v
-            Face Matching
-                   |
-                   v
-            SQLite Database
-                   |
-                   v
-     Reports, Exports and Notifications
+```mermaid
+flowchart LR
+    A[Student registers] --> B{Admin approves?}
+    B -- Yes --> C[Camera or class photo]
+    B -- No --> X[Removed]
+    C --> D[Face becomes 128 numbers]
+    D --> E{Match found?}
+    E -- Yes --> F[Present or Late saved]
+    E -- No --> G[Unknown, not marked]
+    F --> H[Reports and alerts]
 ```
 
-## 8. Setup and Run
+## 👥 Who can do what
 
-    py -m venv venv
-    venv\Scripts\activate
-    python -m pip install -r requirements.txt
-    python -m pip install --no-deps face_recognition
-    python -m streamlit run app.py
+**Students (no login)**
+- Register with 2-3 photos
+- Check in and check out
+- See their own attendance, percentage and prediction
 
-On macOS or Linux use `python3 -m venv venv` and `source venv/bin/activate`. dlib is then compiled
-during installation, so CMake and a C++ compiler are needed.
+**Teachers (admin login)**
+- Approve, edit and remove students
+- Take group photo attendance and add missed entries
+- Set class days, holidays and the late time
+- View daily and monthly reports, charts and anomalies
+- Export to CSV, Excel and PDF, and back up the database
 
-    python live_detect.py            (display only; press q to quit)
-    python live_detect.py --mark     (mark attendance with the liveness check)
+## ⚡ Quick start
 
-Create the admin password in the sidebar on first use, before anyone else can reach the app.
+```bash
+py -m venv venv
+venv\Scripts\activate
+python -m pip install -r requirements.txt
+python -m pip install --no-deps face_recognition
+python -m streamlit run app.py
+```
 
-**Email (optional):** set `SMTP_HOST`, `SMTP_PORT` (default 587), `SMTP_USER` and `SMTP_PASSWORD`.
+On macOS or Linux, use `python3 -m venv venv` and `source venv/bin/activate` (CMake and a C++ compiler are needed).
 
-## 9. Privacy and Security Principles
+For the live camera with anti-spoofing: `python live_detect.py --mark`
 
-- Face encodings are biometric data and are collected only with consent.
-- The admin password is stored as a salted hash.
-- Student registrations need admin approval.
-- `attendance.db`, test photos and results are not uploaded to GitHub.
-- Backups contain face data and must be kept private.
+Create the admin password in the sidebar on first use. For email, set `SMTP_HOST`, `SMTP_USER` and `SMTP_PASSWORD`.
 
-## 10. Testing and Evaluation
+## 📊 What we measured
 
-A test on 20 people from the public LFW dataset (Huang et al., 2007):
+We tested two recognition models on 20 people from the public LFW dataset (Huang et al., 2007):
 
 | Model | Tolerance | Correct | Strangers accepted | Test photos |
 |---|---|---|---|---|
@@ -131,39 +74,53 @@ These figures come from a small set of mostly clear news photos. The two models 
 different numbers of photos, and the tolerances were compared on the test data itself, so the
 results are only indicative. Testing in a real classroom is still pending.
 
-To repeat it, put photos in `dataset/<person name>/` and run
-`python evaluate.py dataset --model both`.
+This is a small test on mostly clear news photos. The models were tested on different numbers of photos, and tolerances were compared on the test data, so treat the figures as indicative. Classroom testing is still pending.
 
-## 11. Limitations
+Repeat it with `python evaluate.py dataset --model both`.
 
-- The web app and group photo mode can be fooled by a photo.
-- The liveness check is not designed to stop masks, deepfakes or a prepared video.
-- Poor light, masks and side angles reduce accuracy.
-- Anomaly detection and prediction use statistical rules, not a trained model.
+## ⚠️ Honest limits
 
-## 12. Weekly Progress Reports
+| Limit | What it means |
+|---|---|
+| Web and group photo modes have no liveness check | A photo can fool them, so supervise marking |
+| The blink and head-turn check is basic | Not designed to stop masks, deepfakes or prepared videos |
+| Poor light and side angles | Recognition may fail |
+| Prediction and anomalies | Statistical rules, not a trained model |
 
-| Week | Reporting Period | Report |
-|---|---|---|
-| Week 1 | 21–27 December 2026 | [Week 1 – Core System and Features](weekly%20report/week1-report.md) |
-| Week 2 | 28 December 2026 – 3 January 2027 | [Week 2 – Student Area and Reports](weekly%20report/week2-report.md) |
-| Week 3 | 4–10 January 2027 | To be added |
-| Week 4 | 11–17 January 2027 | To be added |
+**Privacy:** face data is collected only with consent. The database and backups stay off GitHub.
 
-## 13. Future Scope
+## 🗓 Weekly progress
 
-- Period-wise attendance for each subject.
-- Liveness checking in the web app.
-- Testing with a larger, locally collected dataset.
-- Mobile application.
+### Week 1: Building the core system
 
-These are possibilities and are not completed features.
+| Area | What we did |
+|---|---|
+| Face recognition | Registered people with 2-3 photos, recognised faces and rejected unknown ones |
+| Attendance | Added one mark per day, late marking, check-out, holiday calendar and manual entry |
+| Web app | Built the Streamlit interface with a dashboard, result cards and admin login |
+| Reports | Added percentages, charts, anomaly detection, prediction and CSV, Excel and PDF export |
+| Live camera | Added green and red boxes, blink and head-turn check and voice greeting |
+| Testing | Measured dlib and SFace accuracy on 20 people from the LFW dataset |
 
-## 14. Project Disclaimer
+📄 [Full Week 1 report](weekly%20report/week1-report.md)
 
-Recognition results are indicative and can be wrong. Attendance should be reviewed by a teacher
-before it is used for any decision.
+### Week 2: Students and class features
 
-## Author
+| Area | What we did |
+|---|---|
+| Student area | Added self-registration, admin approval and a personal dashboard |
+| Class attendance | Added group photo attendance with a name check before saving |
+| Daily report | Added a present and absent list with PDF and Excel download |
+| Email | Added registration confirmation and warning emails to absentees |
 
-Selvapreethi
+📄 [Full Week 2 report](weekly%20report/week2-report.md)
+
+## 🚀 What's next
+
+- [ ] Period-wise attendance for each subject
+- [ ] Liveness check in the web app
+- [ ] A larger dataset collected in our classroom
+- [ ] Mobile app
+
+---
+Made by **Selvapreethi**

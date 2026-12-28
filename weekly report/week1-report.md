@@ -1,6 +1,4 @@
 # Week 1 Report: Core System and Features
-**Period:** 21–27 December 2026
-
 ## Completed
 - Built the first Streamlit app with face registration, recognition and SQLite storage
 - Added the OpenCV live detection script and admin login
