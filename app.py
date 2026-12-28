@@ -10,6 +10,7 @@ import streamlit as st
 
 import database as db
 import face_utils
+import group
 import insights
 import notifier
 import reports
@@ -320,6 +321,38 @@ def calendar_editor():
         st.dataframe({"Date": list(calendar), "Type": list(calendar.values())}, hide_index=True)
 
 
+def group_tab():
+    st.write("Upload today's class photo to mark everyone at once.")
+    file = st.file_uploader("Class photo", type=["jpg", "jpeg", "png"], key="group_file")
+    if not file:
+        return
+    digest = hashlib.sha256(file.getvalue()).hexdigest()
+    if st.session_state.get("group_digest") != digest:  # analyse each photo once
+        with st.spinner("Recognising faces..."):
+            rgb = group.load_photo(file)
+            results = group.recognise_group(rgb, db.get_persons(), db.get_tolerance())
+        st.session_state["group_digest"] = digest
+        st.session_state["group_result"] = (group.draw(rgb, results), results)
+
+    picture, results = st.session_state["group_result"]
+    if not results:
+        return st.warning("No faces found. Try a clearer photo taken closer to the class.")
+    st.image(picture)
+    found = {p["id"]: p for _, p in results if p}
+    st.write(f"Faces: {len(results)} · Recognised: {len(found)} · "
+             f"Unknown: {len(results) - len(found)}")
+    if not found:
+        return
+    by_name = {p["name"]: p for p in found.values()}
+    chosen = st.multiselect("Check the names, and remove any that are wrong", list(by_name),
+                            default=list(by_name), key=f"group_{digest}")
+    if st.button("Mark attendance", type="primary", disabled=not chosen):
+        new = [name for name in chosen if db.mark_attendance(by_name[name]["id"])]
+        for name in new:
+            notifier.notify(by_name[name])
+        st.success(f"Marked {len(new)}. Already marked today: {len(chosen) - len(new)}.")
+
+
 def log_tab():
     if need_admin():
         return
@@ -516,7 +549,7 @@ admin_sidebar()
 if not st.session_state.get("admin"):
     st.info("Log in as admin (sidebar) to use the app.")
     st.stop()
-tabs = st.tabs(["🏠 Home", "📝 Register", "📸 Mark Attendance", "📋 Attendance Log", "📊 Analytics", "🎓 My Attendance", "⚙️ Manage"])
-for tab, render in zip(tabs, [home_tab, register_tab, mark_tab, log_tab, analytics_tab, student_tab, manage_tab]):
+tabs = st.tabs(["🏠 Home", "📝 Register", "📸 Mark Attendance", "👥 Group Photo", "📋 Attendance Log", "📊 Analytics", "🎓 My Attendance", "⚙️ Manage"])
+for tab, render in zip(tabs, [home_tab, register_tab, mark_tab, group_tab, log_tab, analytics_tab, student_tab, manage_tab]):
     with tab:
         render()

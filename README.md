@@ -70,6 +70,7 @@ Restart `live_detect.py` after registering people or changing the tolerance.
 | Home | Today's summary and charts | Yes |
 | Register | Add a person | Yes |
 | Mark Attendance | Check in or check out | Yes |
+| Group Photo | Mark a whole class from one photo | Yes |
 | Attendance Log | View and export records | Yes |
 | Analytics | Percentages, charts, anomalies, prediction | Yes |
 | My Attendance | A person's own record | Yes |
@@ -147,3 +148,8 @@ with each person's permission. The `dataset` and `results` folders are not uploa
 Run `python evaluate.py dataset --model both`. SFace and the YuNet detector come from the OpenCV Zoo
 (Apache 2.0 and MIT) and are downloaded into `models/` on first use. The web app still uses dlib.
 The two models have different distance scales, so their tolerances are not interchangeable.
+
+### 28.12.2026: Group photo attendance
+- Added a Group Photo tab that recognises many faces in one picture, with a review step before marking
+
+Group photo attendance has no liveness check, so the admin should upload only a photo taken in that class.
