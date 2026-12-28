@@ -115,12 +115,40 @@ Repeat it with `python evaluate.py dataset --model both`.
 
 📄 [Full Week 2 report](weekly%20report/week2-report.md)
 
-## 🚀 What's next
+## 🛠 Tech stack
 
-- [ ] Period-wise attendance for each subject
-- [ ] Liveness check in the web app
-- [ ] A larger dataset collected in our classroom
-- [ ] Mobile app
+| Purpose | Tools |
+|---|---|
+| Web app | Python, Streamlit |
+| Face recognition | face_recognition (dlib), SFace for comparison |
+| Camera and images | OpenCV, Pillow |
+| Database | SQLite |
+| Charts and reports | pandas, Plotly, Matplotlib, openpyxl, fpdf2 |
+
+## 📁 Project structure
+
+```text
+├── app.py             Web app for students and admin
+├── live_detect.py     Live camera with anti-spoofing
+├── face_utils.py      Face detection and matching
+├── liveness.py        Blink and head-turn check
+├── group.py           Group photo attendance
+├── database.py        SQLite storage
+├── reports.py         Reports and exports
+├── insights.py        Anomalies and prediction
+├── notifier.py        Email
+├── evaluate.py        Accuracy testing
+├── sface.py           Comparison model
+├── requirements.txt   Packages to install
+└── weekly report/     Weekly progress reports
+```
+
+## ✨ What makes it special
+
+- **One photo, whole class:** mark many students together, after checking the names
+- **Two areas:** students help themselves while the teacher stays in control
+- **Looks ahead:** estimates each student's attendance percentage
+- **Tested, not assumed:** compares two recognition models on the same public dataset
 
 ---
-Made by **Selvapreethi**
+Made by **Selva Preethi J**
