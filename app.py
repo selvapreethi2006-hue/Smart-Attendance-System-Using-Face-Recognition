@@ -129,8 +129,8 @@ def home_tab():
 
 
 def register_tab():
-    if need_admin():
-        return
+    if not st.session_state.get("admin"):
+        st.info("Register yourself here. Your teacher must approve it before you can mark attendance.")
     st.session_state.setdefault("photos", [])
     st.session_state.setdefault("round", 0)
     n = st.session_state["round"]  # changing the keys clears the form
@@ -198,7 +198,8 @@ def encode_photos(photos, others):
 
 
 def register(name, email, photos, roll_no="", department=""):
-    persons = db.get_persons()
+    persons = db.get_persons() + db.get_persons(pending=True)
+    admin = st.session_state.get("admin", False)
     error = check_details(name, email, roll_no, department, persons)
     if error:
         return st.error(error)
@@ -206,12 +207,16 @@ def register(name, email, photos, roll_no="", department=""):
         return st.error("Provide 2 or 3 photos.")
     encodings, error = encode_photos(photos, persons)
     if error:
+        if not admin and error.startswith("This face is already registered"):
+            error = "This face is already registered. Please see your teacher."
         return st.error(error)
-    db.add_person(name, email, encodings, roll_no, department)
-    notifier.welcome(name, email)
+    db.add_person(name, email, encodings, roll_no, department, approved=admin)
+    if admin:
+        notifier.welcome(name, email)
     st.session_state["photos"] = []
     st.session_state["round"] += 1
-    st.session_state["flash"] = f"Registered {name}."
+    st.session_state["flash"] = (f"Registered {name}." if admin else
+                                 f"Thanks {name}. Waiting for your teacher's approval.")
     st.rerun()
 
 
@@ -516,7 +521,7 @@ def edit_person():
         return st.caption("Nobody is registered.")
     by_name = {p["name"]: p for p in persons}
     person = by_name[st.selectbox("Person to edit", list(by_name))]
-    others = [p for p in persons if p["id"] != person["id"]]
+    others = [p for p in persons + db.get_persons(pending=True) if p["id"] != person["id"]]
     key = person["id"]
     with st.form(f"edit{key}"):
         name = st.text_input("Full name", person["name"], key=f"en{key}").strip()
@@ -540,9 +545,30 @@ def edit_person():
     st.success(f"Saved {name}.")
 
 
+def approvals():
+    st.subheader("Student registrations waiting for approval")
+    waiting = db.get_persons(pending=True)
+    if not waiting:
+        return st.caption("None.")
+    st.caption("Approve only if you know the person is who they say they are.")
+    for p in waiting:
+        info, yes, no = st.columns([4, 1, 1])
+        info.write(f"**{p['name']}** · {p['roll_no'] or 'no roll number'} · "
+                   f"{p['department'] or 'no department'}")
+        if yes.button("Approve", key=f"yes{p['id']}"):
+            db.approve_person(p["id"])
+            notifier.welcome(p["name"], p["email"])
+            st.rerun()
+        if no.button("Reject", key=f"no{p['id']}"):
+            db.delete_person(p["id"])
+            st.rerun()
+
+
 def manage_tab():
     if need_admin():
         return
+    approvals()
+
     st.subheader("Recognition tolerance")
     value = st.slider("Lower is stricter", 0.30, 0.70, db.get_tolerance(), 0.01)
     if st.button("Save tolerance"):
@@ -581,7 +607,11 @@ def manage_tab():
 
 admin_sidebar()
 if not st.session_state.get("admin"):
-    st.info("Log in as admin (sidebar) to use the app.")
+    st.caption("Student area. Teachers: log in from the sidebar.")
+    tabs = st.tabs(["📝 Student Registration", "📸 Mark Attendance", "🎓 My Dashboard"])
+    for tab, render in zip(tabs, [register_tab, mark_tab, student_tab]):
+        with tab:
+            render()
     st.stop()
 tabs = st.tabs(["🏠 Home", "📝 Register", "📸 Mark Attendance", "👥 Group Photo", "📋 Attendance Log", "📊 Analytics", "🎓 My Attendance", "⚙️ Manage"])
 for tab, render in zip(tabs, [home_tab, register_tab, mark_tab, group_tab, log_tab, analytics_tab, student_tab, manage_tab]):

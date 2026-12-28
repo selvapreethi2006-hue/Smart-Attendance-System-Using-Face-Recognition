@@ -52,6 +52,8 @@ def init_db():
         for column in ("roll_no", "department"):
             if column not in person_columns:
                 c.execute(f"ALTER TABLE persons ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+        if "approved" not in person_columns:
+            c.execute("ALTER TABLE persons ADD COLUMN approved INTEGER NOT NULL DEFAULT 1")
         # upgrade databases created before late marking was added
         columns = [row[1] for row in c.execute("PRAGMA table_info(attendance)")]
         if "status" not in columns:
@@ -61,21 +63,23 @@ def init_db():
 
 
 # ---------- persons ----------
-def add_person(name, email, encodings, roll_no="", department=""):
+def add_person(name, email, encodings, roll_no="", department="", approved=True):
     blob = np.asarray(encodings, dtype=np.float64).tobytes()
     with connect() as c:
         c.execute(
-            "INSERT INTO persons (name, email, encodings, registered_on, roll_no, department) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (name, email or None, blob, datetime.now().strftime("%Y-%m-%d"), roll_no, department),
+            "INSERT INTO persons (name, email, encodings, registered_on, roll_no, department, approved) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (name, email or None, blob, datetime.now().strftime("%Y-%m-%d"), roll_no, department,
+             int(approved)),
         )
 
 
-def get_persons():
+def get_persons(pending=False):
+    """Approved people by default; pending=True gives those waiting for approval."""
     with connect() as c:
         rows = c.execute(
             "SELECT id, name, email, encodings, registered_on, roll_no, department "
-            "FROM persons ORDER BY name"
+            "FROM persons WHERE approved = ? ORDER BY name", (0 if pending else 1,)
         ).fetchall()
     return [
         {"id": i, "name": n, "email": e, "registered_on": r, "roll_no": roll, "department": dept,
@@ -92,6 +96,12 @@ def update_person(person_id, name, email, roll_no, department, encodings=None):
         if encodings is not None:
             blob = np.asarray(encodings, dtype=np.float64).tobytes()
             c.execute("UPDATE persons SET encodings = ? WHERE id = ?", (blob, person_id))
+
+
+def approve_person(person_id):
+    with connect() as c:
+        c.execute("UPDATE persons SET approved = 1, registered_on = ? WHERE id = ?",
+                  (datetime.now().strftime("%Y-%m-%d"), person_id))
 
 
 def delete_person(person_id):

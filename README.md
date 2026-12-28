@@ -68,12 +68,12 @@ Restart `live_detect.py` after registering people or changing the tolerance.
 | Tab | Purpose | Admin login |
 |---|---|---|
 | Home | Today's summary and charts | Yes |
-| Register | Add a person | Yes |
-| Mark Attendance | Check in or check out | Yes |
+| Register | Add a person | Students and admin |
+| Mark Attendance | Check in or check out | Students and admin |
 | Group Photo | Mark a whole class from one photo | Yes |
 | Attendance Log | View and export records | Yes |
 | Analytics | Percentages, charts, anomalies, prediction | Yes |
-| My Attendance | A person's own record | Yes |
+| My Attendance | A person's own record | Students and admin |
 | Manage | Tolerance, start time, calendar, manual entry, backup, delete | Yes |
 
 ## Files
@@ -104,7 +104,8 @@ Set these environment variables before starting: `SMTP_HOST`, `SMTP_PORT` (defau
 - Accuracy drops with very poor light, masks or side angles.
 - The match score comes from face distance and is not a probability.
 - Anomaly detection and prediction use statistical rules, not a trained model.
-- The whole web app needs the admin login. `live_detect.py` does not.
+- Students can register, mark attendance and view their dashboard without a login; new registrations
+  need admin approval. `live_detect.py` needs no login.
 - Face encodings are biometric data. Get consent, and keep `attendance.db` and backups private.
 
 ## Daily Work Log
@@ -154,3 +155,4 @@ The two models have different distance scales, so their tolerances are not inter
 
 Group photo attendance has no liveness check, so the admin should upload only a photo taken in that class.
 - Added a daily present/absent report, absentee warning emails and a registration email
+- Added a student area with self-registration, admin approval, marking and a personal dashboard
