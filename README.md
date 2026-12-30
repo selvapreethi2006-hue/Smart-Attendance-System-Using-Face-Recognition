@@ -2,6 +2,10 @@
 
 **Your face is your roll call.** A web app that marks attendance from a webcam or a class photo.
 
+### 🌐 [Open the live website](https://face-attendance-capstone.streamlit.app/)
+
+The website is a demo: saved data can be erased when it restarts, and the live blink check runs only on a local computer. Register only yourself or people who have agreed.
+
 > Built with Python, Streamlit, face_recognition and SQLite
 
 [Why](#-why-this-project) · [How it works](#-how-it-works) · [Who can do what](#-who-can-do-what) · [Quick start](#-quick-start) · [Test results](#-what-we-measured) · [Progress](#-weekly-progress)
@@ -53,11 +57,10 @@ flowchart LR
 py -m venv venv
 venv\Scripts\activate
 python -m pip install -r requirements.txt
-python -m pip install --no-deps face_recognition
 python -m streamlit run app.py
 ```
 
-On macOS or Linux, use `python3 -m venv venv` and `source venv/bin/activate` (CMake and a C++ compiler are needed).
+On macOS or Linux, use `python3 -m venv venv` and `source venv/bin/activate` .
 
 For the live camera with anti-spoofing: `python live_detect.py --mark`
 
@@ -107,7 +110,7 @@ Repeat it with `python evaluate.py dataset --model both`.
 
 📄 [Full Week 1 report](weekly%20report/week1-report.md)
 
-### Week 2: Students and class features
+### Week 2: Students and class features ✅ Completed
 
 | Area | What we did |
 |---|---|
@@ -115,6 +118,10 @@ Repeat it with `python evaluate.py dataset --model both`.
 | Class attendance | Added group photo attendance with a name check before saving |
 | Daily report | Added a present and absent list with PDF and Excel download |
 | Email | Added registration confirmation and warning emails to absentees |
+| Staff tools | Added period-wise attendance, faculty logins, an audit trail and multi-angle registration |
+| New design | Added a purple theme, a centred banner and three step cards |
+| Deployment | Published the website on Streamlit Community Cloud |
+| Testing | All 10 functional test cases passed |
 
 📄 [Full Week 2 report](weekly%20report/week2-report.md)
 
@@ -142,6 +149,7 @@ Repeat it with `python evaluate.py dataset --model both`.
 ├── notifier.py        Email
 ├── evaluate.py        Accuracy testing
 ├── sface.py           Comparison model
+├── face_recognition/  Bundled face recognition library (MIT licence)
 ├── requirements.txt   Packages to install
 └── weekly report/     Weekly progress reports
 ```
