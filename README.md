@@ -32,11 +32,15 @@ flowchart LR
 ## 👥 Who can do what
 
 **Students (no login)**
-- Register with 2-3 photos
+- Register with 2-20 photos from different angles
 - Check in and check out
 - See their own attendance, percentage and prediction
 
-**Teachers (admin login)**
+**Faculty (own login)**
+- Take group photo attendance and correct missed entries
+- Set class days and holidays, and view reports and analytics
+
+**Admin**
 - Approve, edit and remove students
 - Take group photo attendance and add missed entries
 - Set class days, holidays and the late time
@@ -147,6 +151,8 @@ Repeat it with `python evaluate.py dataset --model both`.
 
 - **One photo, whole class:** mark many students together, after checking the names
 - **Two areas:** students help themselves while the teacher stays in control
+- **Period-wise attendance:** each lecture is recorded with its own late rule
+- **Audit trail:** shows who changed what, and when
 - **Looks ahead:** estimates each student's attendance percentage
 - **Tested, not assumed:** compares two recognition models on the same public dataset
 

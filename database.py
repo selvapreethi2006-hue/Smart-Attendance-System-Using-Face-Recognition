@@ -46,6 +46,15 @@ def init_db():
         CREATE TABLE IF NOT EXISTS calendar (date TEXT PRIMARY KEY, kind TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS performance (
             logged_at TEXT, result TEXT, distance REAL, brightness REAL, milliseconds REAL);
+        CREATE TABLE IF NOT EXISTS periods (
+            name TEXT PRIMARY KEY COLLATE NOCASE, start TEXT NOT NULL, end TEXT NOT NULL,
+            grace INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS period_attendance (
+            person_id INTEGER NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
+            date TEXT NOT NULL, period TEXT NOT NULL, time TEXT NOT NULL, status TEXT NOT NULL,
+            UNIQUE (person_id, date, period));
+        CREATE TABLE IF NOT EXISTS faculty (username TEXT PRIMARY KEY, password TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS audit (at TEXT, actor TEXT, action TEXT, detail TEXT);
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
         """)
         person_columns = [row[1] for row in c.execute("PRAGMA table_info(persons)")]
@@ -111,7 +120,9 @@ def delete_person(person_id):
 
 # ---------- attendance ----------
 def mark_attendance(person_id, when=None):
-    """Return True if newly marked, False if already marked that day."""
+    """Mark the day and, if a period is running, that period.
+
+    Return True if either was new, False if both were already marked."""
     when = when or datetime.now()
     status = "Late" if when.strftime("%H:%M") > get_start_time() else "Present"
     with connect() as c:
@@ -119,7 +130,114 @@ def mark_attendance(person_id, when=None):
             "INSERT OR IGNORE INTO attendance (person_id, date, time, status) VALUES (?, ?, ?, ?)",
             (person_id, when.strftime("%Y-%m-%d"), when.strftime("%H:%M:%S"), status),
         )
+        new = cur.rowcount == 1
+    period = current_period(when)
+    if period:
+        with connect() as c:
+            cur = c.execute(
+                "INSERT OR IGNORE INTO period_attendance VALUES (?, ?, ?, ?, ?)",
+                (person_id, when.strftime("%Y-%m-%d"), period["name"],
+                 when.strftime("%H:%M:%S"), period_status(period, when)))
+            new = new or cur.rowcount == 1
+    return new
+
+
+# ---------- periods ----------
+def _minutes(text):
+    return int(text[:2]) * 60 + int(text[3:5])
+
+
+def get_periods():
+    with connect() as c:
+        rows = c.execute("SELECT name, start, end, grace FROM periods ORDER BY start").fetchall()
+    return [dict(zip(("name", "start", "end", "grace"), row)) for row in rows]
+
+
+def add_period(name, start, end, grace):
+    """Times are HH:MM. Return an error message, or None if saved."""
+    if start >= end:
+        return "The end time must be after the start time."
+    for p in get_periods():
+        if p["name"].lower() == name.lower():
+            return "A period with that name already exists."
+        if start < p["end"] and p["start"] < end:
+            return f"The time overlaps with {p['name']}."
+    with connect() as c:
+        c.execute("INSERT INTO periods VALUES (?, ?, ?, ?)", (name, start, end, int(grace)))
+
+
+def delete_period(name):
+    """Past records of the period are kept."""
+    with connect() as c:
+        c.execute("DELETE FROM periods WHERE name = ?", (name,))
+
+
+def current_period(when=None):
+    now = (when or datetime.now()).strftime("%H:%M")
+    return next((p for p in get_periods() if p["start"] <= now < p["end"]), None)
+
+
+def period_status(period, when):
+    late_after = _minutes(period["start"]) + period["grace"]
+    return "Late" if _minutes(when.strftime("%H:%M")) > late_after else "Present"
+
+
+def get_period_attendance():
+    with connect() as c:
+        return pd.read_sql_query(
+            """SELECT p.name AS Name, a.date AS Date, a.period AS Period, a.time AS Time,
+                      a.status AS Status
+               FROM period_attendance a JOIN persons p ON p.id = a.person_id
+               ORDER BY a.date DESC, a.time DESC""", c)
+
+
+def add_manual_period(person_id, when, period):
+    with connect() as c:
+        cur = c.execute("INSERT OR IGNORE INTO period_attendance VALUES (?, ?, ?, ?, 'Manual')",
+                        (person_id, when.strftime("%Y-%m-%d"), period, when.strftime("%H:%M:%S")))
         return cur.rowcount == 1
+
+
+# ---------- faculty logins and audit trail ----------
+def add_faculty(username, password):
+    """Return False if the username is taken."""
+    salt = os.urandom(16)
+    with connect() as c:
+        cur = c.execute("INSERT OR IGNORE INTO faculty VALUES (?, ?)",
+                        (username.lower(), f"{salt.hex()}:{_hash(password, salt)}"))
+        return cur.rowcount == 1
+
+
+def get_faculty():
+    with connect() as c:
+        return [row[0] for row in c.execute("SELECT username FROM faculty ORDER BY username")]
+
+
+def check_faculty(username, password):
+    with connect() as c:
+        row = c.execute("SELECT password FROM faculty WHERE username = ?",
+                        (username.lower(),)).fetchone()
+    if not row:
+        return False
+    salt, digest = row[0].split(":")
+    return hmac.compare_digest(digest, _hash(password, bytes.fromhex(salt)))
+
+
+def delete_faculty(username):
+    with connect() as c:
+        c.execute("DELETE FROM faculty WHERE username = ?", (username,))
+
+
+def add_audit(actor, action, detail=""):
+    with connect() as c:
+        c.execute("INSERT INTO audit VALUES (?, ?, ?, ?)",
+                  (datetime.now().isoformat(sep=" ", timespec="seconds"), actor, action, detail))
+
+
+def get_audit():
+    with connect() as c:
+        return pd.read_sql_query("SELECT at AS 'When', actor AS 'Who', action AS Action, "
+                                 "detail AS Detail FROM audit ORDER BY at DESC, rowid DESC", c)
 
 
 def get_attendance():

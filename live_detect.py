@@ -53,6 +53,7 @@ def main():
 
     boxes, streak, frame_no = [], {}, 0
     checks, last_seen, marked = {}, {}, set()
+    period_name = None
     while True:
         ok, frame = camera.read()
         if not ok:
@@ -75,6 +76,13 @@ def main():
             # forget a challenge once the person has been out of view for 1.5 seconds
             checks = {i: c for i, c in checks.items() if time.monotonic() - last_seen[i] < 1.5}
         frame_no += 1
+        if frame_no % 30 == 0:  # a new lecture period means everyone can be marked again
+            period = db.current_period()
+            if (period and period["name"]) != period_name:
+                period_name = period and period["name"]
+                marked.clear()
+                checks.clear()
+                streak = {}
 
         if check_blink:  # every frame, because a blink is very short
             rgb = face_utils.brighten(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
