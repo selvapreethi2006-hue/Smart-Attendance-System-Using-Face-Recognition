@@ -27,23 +27,46 @@ COLOURS = {"success": "#15803d", "late": "#b45309", "info": "#1d4ed8",
            "error": "#b91c1c", "warning": "#b45309"}
 
 st.markdown("""<style>
-.banner {background: linear-gradient(90deg, #1e3a8a, #2563eb); color: white;
-         padding: 1.2rem 1.5rem; border-radius: 14px; margin-bottom: 1rem;}
-.banner h1 {color: white; font-size: 1.8rem; margin: 0; padding: 0;}
-.card {border-left: 8px solid; border-radius: 12px; background: #f1f5f9; color: #0f172a;
-       padding: 1rem 1.25rem; margin-bottom: .75rem;}
-.card b {font-size: 1.4rem; display: block;}
-[data-testid="stMetric"] {background: white; border-radius: 14px; padding: 1rem;
-    border-top: 5px solid #2563eb; box-shadow: 0 4px 14px rgba(15,23,42,.10); transition: transform .2s;}
+.stApp {background: #f5f3ff;}
+[data-testid="stSidebar"] {background: #ede9fe;}
+[data-testid="stHeader"] {background: transparent;}
+
+.banner {background: linear-gradient(120deg, #312e81, #7c3aed 60%, #db2777); color: white;
+         text-align: center; padding: 2rem 1.5rem; border-radius: 22px; margin-bottom: 1rem;
+         box-shadow: 0 10px 28px rgba(76,29,149,.28);}
+.banner h1 {color: white; font-size: 2.3rem; margin: 0; padding: 0;}
+
+.steps {display: flex; flex-wrap: wrap; gap: .8rem; margin-bottom: 1rem;}
+.steps div {flex: 1 1 180px; background: white; color: #1e1b4b; text-align: center; padding: 1rem;
+            border-radius: 16px; border-bottom: 5px solid #7c3aed;
+            box-shadow: 0 4px 14px rgba(76,29,149,.12);}
+.steps b {display: block; font-size: 1.1rem;}
+
+[data-testid="stMetric"] {background: white; border-radius: 16px; padding: 1rem;
+    border-top: 5px solid #7c3aed; box-shadow: 0 4px 14px rgba(76,29,149,.12); transition: transform .2s;}
 [data-testid="stMetric"]:hover {transform: translateY(-4px);}
-.stApp {background: linear-gradient(180deg, #eff6ff 0%, #ffffff 45%);}
-.stButton button, .stDownloadButton button {border-radius: 999px; font-weight: 600;}
-button[data-baseweb="tab"] p {font-size: 1.05rem; font-weight: 600;}
-.card {animation: slide .4s ease-out;}
+
+.card {background: white; color: #1e1b4b; border-left: 8px solid; border-radius: 16px;
+       padding: 1rem 1.25rem; margin-bottom: .75rem; box-shadow: 0 4px 14px rgba(76,29,149,.12);
+       animation: slide .4s ease-out;}
+.card b {font-size: 1.4rem; display: block;}
 @keyframes slide {from {opacity: 0; transform: translateY(10px);} to {opacity: 1; transform: none;}}
+
+.stButton button, .stDownloadButton button, .stFormSubmitButton button {
+    background: white; border: 2px solid #7c3aed; border-radius: 999px; font-weight: 600;}
+
+[role="tablist"] {gap: .25rem;}
+[role="tab"] {background: white; border-radius: 12px; padding: 0 .5rem;
+    box-shadow: 0 2px 8px rgba(76,29,149,.10);}
+[role="tab"] p {font-size: .95rem; font-weight: 700;}
+[role="tab"][aria-selected="true"] {background: #ede9fe;}
 </style>""", unsafe_allow_html=True)
-st.markdown(f'<div class="banner"><h1>Smart Attendance System</h1>{html.escape(ORG_NAME)}</div>',
-            unsafe_allow_html=True)
+st.markdown(f'<div class="banner"><h1>🎓 Smart Attendance System</h1>{html.escape(ORG_NAME)}</div>'
+            '<div class="steps">'
+            '<div><b>📝 1. Register</b>Add your photos</div>'
+            '<div><b>✅ 2. Get approved</b>Your teacher checks your details</div>'
+            '<div><b>📸 3. Mark attendance</b>Look at the camera</div>'
+            '</div>', unsafe_allow_html=True)
 
 
 def card(kind, title, detail):
