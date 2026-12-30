@@ -4,7 +4,7 @@
 
 ### 🌐 [Open the live website](https://face-attendance-capstone.streamlit.app/)
 
-The website is a demo: saved data can be erased when it restarts, and the live blink check runs only on a local computer. Register only yourself or people who have agreed.
+The website is live on Streamlit Community Cloud. Because it uses free hosting, saved data can be erased when it restarts, and the live blink check runs only on a local computer. Register only yourself or people who have agreed.
 
 > Built with Python, Streamlit, face_recognition and SQLite
 
