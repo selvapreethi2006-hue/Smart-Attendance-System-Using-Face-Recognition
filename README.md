@@ -78,7 +78,6 @@ These figures come from a small set of mostly clear news photos. The two models 
 different numbers of photos, and the tolerances were compared on the test data itself, so the
 results are only indicative. Testing in a real classroom is still pending.
 
-This is a small test on mostly clear news photos. The models were tested on different numbers of photos, and tolerances were compared on the test data, so treat the figures as indicative. Classroom testing is still pending.
 
 Repeat it with `python evaluate.py dataset --model both`.
 
