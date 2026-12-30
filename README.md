@@ -120,7 +120,7 @@ Repeat it with `python evaluate.py dataset --model both`.
 | Email | Added registration confirmation and warning emails to absentees |
 | Staff tools | Added period-wise attendance, faculty logins, an audit trail and multi-angle registration |
 | New design | Added a purple theme, a centred banner and three step cards |
-| Deployment | Published the website on Streamlit Community Cloud |
+| Deployment | Published the [live website](https://face-attendance-capstone.streamlit.app/) on Streamlit Community Cloud |
 | Testing | All 10 functional test cases passed |
 
 📄 [Full Week 2 report](weekly%20report/week2-report.md)
