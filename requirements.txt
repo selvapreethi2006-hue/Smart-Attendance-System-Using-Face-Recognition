@@ -1,5 +1,6 @@
 streamlit>=1.40
-opencv-python
+opencv-python-headless; platform_system == 'Linux'
+opencv-python; platform_system != 'Linux'
 numpy
 pandas
 plotly
