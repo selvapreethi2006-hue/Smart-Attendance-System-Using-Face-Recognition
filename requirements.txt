@@ -11,5 +11,4 @@ pillow
 click
 setuptools<81
 face_recognition_models
-dlib-bin; platform_system == "Windows"
-dlib; platform_system != "Windows"
+dlib-bin

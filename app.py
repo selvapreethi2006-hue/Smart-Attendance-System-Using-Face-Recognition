@@ -1,6 +1,7 @@
 """Streamlit web interface. Run with: streamlit run app.py"""
 import hashlib
 import html
+import os
 import re
 import time
 from datetime import datetime, timedelta
@@ -17,6 +18,9 @@ import reports
 
 st.set_page_config(page_title="Smart Attendance", layout="wide")
 db.init_db()
+# A hosted copy sets this secret, so a visitor cannot claim the admin account after a restart.
+if os.environ.get("ADMIN_PASSWORD") and not db.has_admin():
+    db.set_admin_password(os.environ["ADMIN_PASSWORD"])
 
 ORG_NAME = "Face Recognition Attendance"  # put your college name here
 COLOURS = {"success": "#15803d", "late": "#b45309", "info": "#1d4ed8",
